@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using ArnoA2.App.Dps;
+using ArnoA2.Protocol;
 using Avalonia;
 using Avalonia.Controls;
 using Ellipse = Avalonia.Controls.Shapes.Ellipse;
@@ -43,7 +44,12 @@ public sealed class HubSettings
     public int WindowRulesVersion { get; set; }
     public BarSettings Bars { get; set; } = new();
     public string PhoneKey { get; set; } = "";
+    /// <summary>Phone apps allowed with "Remember this phone", which connect without asking.</summary>
+    public List<string> Phones { get; set; } = new();
     public EventAlerts Events { get; set; } = new();
+    public GearSettings Gear { get; set; } = new();
+    public bool Subtitles { get; set; }
+    public SubtitleSettings SubtitleLook { get; set; } = new();
 
     static string File(string folder) => Path.Combine(folder, "hub.json");
 
@@ -72,7 +78,7 @@ public sealed class HubSettings
 public sealed class HubWindow : Window
 {
     const string SteamGame = "steam://rungameid/3393110";
-    public const string PetsDrawer = "pets", FinderDrawer = "finder", SessionDrawer = "session", MapDrawer = "map", MeterDrawer = "meter", LogDrawer = "log", ResourceDrawer = "resources", ResourceMapDrawer = "resource-map", CubeDrawer = "cubes", CubeMapDrawer = "cube-map", ToolkitDrawer = "toolkit", PhoneDrawer = "phone", EventsDrawer = "events", AboutDrawer = "about", SettingsPage = "settings", ToolsPage = "tools", BarsPage = "bars-settings", SessionGainsPage = "session-settings", ItemLogPage = "itemlog-settings";
+    public const string PetsDrawer = "pets", FinderDrawer = "finder", SessionDrawer = "session", MapDrawer = "map", MeterDrawer = "meter", LogDrawer = "log", ResourceDrawer = "resources", ResourceMapDrawer = "resource-map", CubeDrawer = "cubes", CubeMapDrawer = "cube-map", ToolkitDrawer = "toolkit", PhoneDrawer = "phone", EventsDrawer = "events", GearDrawer = "gear", AboutDrawer = "about", SettingsPage = "settings", ToolsPage = "tools", BarsPage = "bars-settings", SessionGainsPage = "session-settings", ItemLogPage = "itemlog-settings";
 
     /// <summary>A tool on the Tools page: its overlay, a live line, a shortcut and its settings tabs.</summary>
     sealed record Tool(string Key, string Name, string Group, Color Accent, string? Icon, string Glyph, string About, Func<bool> Running, Action Open, Action Close, Func<string> Live, (string Label, Action Act)? Quick, (string Tab, Func<Control> Page)[] Pages);
@@ -119,13 +125,19 @@ public sealed class HubWindow : Window
     BarsWindow? bars;
     SessionWindow? gains;
     ItemLogWindow? itemLog;
+    SubtitleWindow? subtitles;
+    SubtitleService? listening;
+    readonly SubtitleLog subtitleLog;
     AlertWindow? alert;
     MenuWatch? menus;
     readonly Dictionary<Window, PixelPoint> stepped = new();
     readonly DispatcherTimer menuCheck = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    // Overlays that step aside in game menus and out of game. Live subtitles stay: voice chat
+    // goes on whatever the game shows.
     static readonly HashSet<string> Overlays = new() { KdeWindowRules.TrackerTitle, KdeWindowRules.MiniMapTitle, KdeWindowRules.MeterTitle, KdeWindowRules.ResourceTitle, KdeWindowRules.CubeTitle, KdeWindowRules.PingTitle, KdeWindowRules.BarsTitle, KdeWindowRules.SessionTitle, KdeWindowRules.ItemLogTitle };
     DateTimeOffset eventsChecked = DateTimeOffset.UtcNow;
     DateTimeOffset? lastCube;
+    readonly GearWatch gear = new();
     string opened = ToolsPage;
     bool closing;
 
@@ -138,6 +150,8 @@ public sealed class HubWindow : Window
         spots = new CubeLayer(position, app.Store.Folder);
         folder = Path.GetDirectoryName(app.Store.Folder)!;
         saved = HubSettings.Load(folder);
+        SubtitleSettingsPanel.Folder = folder;
+        subtitleLog = new SubtitleLog(folder);
         phone = new PhoneBoard(position, maps, nodes, spots, saved.PhoneKey, key => Remember(s => s.PhoneKey = key));
         Title = "Arno's A2 Toolkit";
         Icon = ToolTheme.AppIcon;
@@ -147,7 +161,9 @@ public sealed class HubWindow : Window
         MinHeight = 620;
         WindowDecorations = WindowDecorations.None;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = Navy.Background;
+        // See-through window with a rounded face, like the overlays; square when maximised.
+        TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
+        Background = Brushes.Transparent;
         ToolTheme.Tint(this, Navy.AccentColor);
 
         tabsFrame.Child = tabs;
@@ -157,6 +173,7 @@ public sealed class HubWindow : Window
         launch = Button("Launch AION 2", LaunchGame, "Starts the game through Steam", primary: true);
         popOut = Button("Open in window", PopOutMap, "Move the map to a window of its own, for a second monitor");
         DefineTools();
+        PhoneControls();
 
         var content = new Panel { Children = { toolsView, pageView } };
         BuildTools();
@@ -179,16 +196,31 @@ public sealed class HubWindow : Window
             e.Handled = true;
         };
         Compact(pageView);
-        Content = new Panel { Background = Navy.Background, Children = { body, grip } };
+        // The outline is drawn on top, so the bars' corners don't cover it.
+        var face = new Border { CornerRadius = new CornerRadius(12), ClipToBounds = true, Background = Navy.Background, Child = new Panel { Children = { body, grip } } };
+        var outline = new Border { CornerRadius = new CornerRadius(12), BorderBrush = Navy.LineStrong, BorderThickness = new Thickness(1), IsHitTestVisible = false };
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == WindowStateProperty)
+            {
+                bool full = WindowState is WindowState.Maximized or WindowState.FullScreen;
+                face.CornerRadius = outline.CornerRadius = new CornerRadius(full ? 0 : 12);
+                outline.IsVisible = !full;
+            }
+        };
+        Content = new Panel { Children = { face, outline } };
         ShowTool(tools[0], 0);
         Mark();
 
         app.Changed += Refresh;
         app.CubeSeen += CubeAlert;
+        app.Engine.Decoded += GearSeen;
         clock.Tick += (_, _) =>
         {
             Refresh();
             EventCheck();
+            if (gear.Region(app.Positions.Region(), saved.Gear) is { } change)
+                GearAlert(change);
         };
         clock.Start();
         menuCheck.Tick += (_, _) => HideOverlays(menus?.Open == true || saved.InGameOnly && app.Meter.LocalEntity == null);
@@ -216,12 +248,15 @@ public sealed class HubWindow : Window
                 OpenSession();
             if (saved.Restore && saved.ItemLog)
                 OpenItemLog();
+            if (saved.Restore && saved.Subtitles)
+                OpenSubtitles();
         };
         Closing += (_, _) => closing = true;
         Closed += (_, _) =>
         {
             app.Changed -= Refresh;
             app.CubeSeen -= CubeAlert;
+            app.Engine.Decoded -= GearSeen;
             alert?.Close();
             clock.Stop();
             menuCheck.Stop();
@@ -235,6 +270,7 @@ public sealed class HubWindow : Window
             bars?.Close();
             gains?.Close();
             itemLog?.Close();
+            subtitles?.Close();
         };
     }
 
@@ -298,15 +334,67 @@ public sealed class HubWindow : Window
                 gains?.Restyle();
             })) }));
         tools.Add(new("itemlog", "Item Log", "SESSION", Color.Parse("#45D6E0"), null, "≡", Overlay("The items you obtain, newest on top and in their grade's colour, apart from chat."),
-            () => itemLog != null, OpenItemLog, () => itemLog?.Close(), () => app.Meter.Items.Items is { Count: > 0 } items
+            () => itemLog != null, OpenItemLog, () => itemLog?.Close(), () => app.Meter.Items.Items.Where(i => ItemTable.Known(i.Item)).ToList() is { Count: > 0 } items
                 ? $"Last: {ItemTable.Get(items[0].Item).Name} {ItemLogWindow.Amount(items[0].Amount)} · {Plural(items.Count, "line")}"
                 : "Nothing obtained yet", ("Clear", () => app.Meter.Items.Clear()),
             new (string, Func<Control>)[] { ("Settings", () => new ItemLogSettingsPanel(saved.ItemLogLook, () => Changed(() => itemLog?.Refresh(true)), () => app.Meter.Items.Clear())) }));
+        tools.Add(new("subtitles", "Live Subtitles", "VOICE", Color.Parse("#7FD48A"), null, "❝", Overlay("What your voice chat says, recognised on this PC and translated into your language."),
+            () => subtitles != null, OpenSubtitles, () => subtitles?.Close(), () => listening?.Status ?? "Off", ("Clear", () => subtitles?.Clear()),
+            new (string, Func<Control>)[]
+            {
+                ("Settings", () => new SubtitleSettingsPanel(saved.SubtitleLook, () => listening, () => saved.Save(folder), RestartSubtitles, () => Changed(() => subtitles?.Draw()))),
+                ("Log", () => new SubtitleLogPanel(subtitleLog, saved.SubtitleLook, () => saved.Save(folder)))
+            }));
         tools.Add(new("ping", "Server Ping", "STATUS", Color.Parse("#4F9BEA"), null, "◉", Overlay("The game's own ping in a small readout you can drag anywhere."),
             () => ping != null, OpenPing, () => ping?.Close(), () => app.Ping is int ms ? $"{ms} ms" : "Waiting for a reading", null, Array.Empty<(string, Func<Control>)>()));
     }
 
     Tool ToolOf(string key) => tools.First(t => t.Key == key);
+
+    // What the phone shows of the toolkit, and the switches it may press: overlays on and off,
+    // and the two shortcuts that make sense away from the PC. Nothing here reaches the game.
+    void PhoneControls()
+    {
+        var shortcuts = new Dictionary<string, string> { ["session"] = "New session", ["itemlog"] = "Clear log" };
+        phone.Toolkit = () =>
+        {
+            bool found = app.CaptureStatus.StartsWith("Capturing", StringComparison.Ordinal);
+            return new
+            {
+                status = statusText.Text,
+                connected = found && app.Meter.Connection == ArnoA2.Meter.Connection.Live,
+                character = app.Meter.Character ?? app.Meter.Settings.Character,
+                region = Region(),
+                session = found ? session.Elapsed.ToString(@"hh\:mm\:ss") : null,
+                ping = app.Ping,
+                next = eventText.Text,
+                // The phone app copies these to alert on the same schedule while away from the PC.
+                alerts = new { shugo = saved.Events.Shugo, invasion = saved.Events.AirRaid, rift = saved.Events.Rift, riftHour = saved.Events.RiftHour, minutes = saved.Events.Minutes, merchant = saved.Events.MerchantHourly },
+                tools = tools.Select(t => new { key = t.Key, name = t.Name, color = $"#{t.Accent.R:x2}{t.Accent.G:x2}{t.Accent.B:x2}", on = t.Running(), live = t.Live(), quick = shortcuts.GetValueOrDefault(t.Key) }).ToArray()
+            };
+        };
+        phone.Phones = saved.Phones;
+        phone.PhonesChanged = () => Remember(_ => { });
+        phone.PairAsked = (device, wait, answer) => new PairWindow(device, wait, answer).Show();
+        phone.Command = (what, key) =>
+        {
+            if (tools.FirstOrDefault(t => t.Key == key) is not { } tool)
+                return false;
+            if (what == "toggle")
+            {
+                if (tool.Running())
+                    tool.Close();
+                else
+                    tool.Open();
+            }
+            else if (shortcuts.ContainsKey(key) && tool.Quick is { } quick)
+                quick.Act();
+            else
+                return false;
+            Refresh();
+            return true;
+        };
+    }
 
     // ---------------------------------------------------------------- frame
 
@@ -357,7 +445,7 @@ public sealed class HubWindow : Window
         var brand = new Image { Source = Picture("logo.png"), Width = 128, Height = 128, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 10) };
         RenderOptions.SetBitmapInterpolationMode(brand, BitmapInterpolationMode.HighQuality);
         var items = new StackPanel { Spacing = 4, Margin = new Thickness(12, 0) };
-        foreach (var (key, label, icon) in new[] { (ToolsPage, "Tools", "i-home.png"), (EventsDrawer, "Event Alerts", "i-bell.png"), (PhoneDrawer, "Phone Map", "i-phone.png"), (SettingsPage, "Settings", "p-quick.png"), (ToolkitDrawer, "Toolkit", "i-gear.png"), (AboutDrawer, "About", "i-info.png") })
+        foreach (var (key, label, icon) in new[] { (ToolsPage, "Tools", "i-home.png"), (EventsDrawer, "Event Alerts", "i-bell.png"), (GearDrawer, "Gear Sets", "r-shield.png"), (PhoneDrawer, "Phone Map", "i-phone.png"), (SettingsPage, "Settings", "p-quick.png"), (ToolkitDrawer, "Toolkit", "i-gear.png"), (AboutDrawer, "About", "i-info.png") })
         {
             if (key == AboutDrawer)
                 items.Children.Add(new Border { Height = 1, Background = Navy.Line, Margin = new Thickness(6, 8) });
@@ -587,6 +675,12 @@ public sealed class HubWindow : Window
                 if (saved.Events.Any)
                     KeepAbove();
             }))),
+            GearDrawer => ("Gear Sets", () => new GearSettingsPanel(saved.Gear, () =>
+            {
+                Remember(_ => { });
+                if (saved.Gear.Any)
+                    KeepAbove();
+            })),
             PhoneDrawer => ("Phone Map", () => new PhoneSettings(phone, on => Remember(s => s.Phone = on))),
             ToolkitDrawer => ("Toolkit", () => new StackPanel { Spacing = 14, Children = { Cardify(new ToolkitSettingsPanel(app)), Button("Open the data folder", OpenData, "Open the folder your data is kept in") } }),
             SettingsPage => ("Settings", SettingsPanel),
@@ -1052,6 +1146,62 @@ public sealed class HubWindow : Window
         }
     }
 
+    public void OpenSubtitles()
+    {
+        if (subtitles != null)
+            return;
+        subtitles = new SubtitleWindow(saved.SubtitleLook, () => listening?.Status ?? "Off", (x, y) => Remember(s => (s.SubtitleLook.X, s.SubtitleLook.Y) = (x, y)));
+        subtitles.ShowSettings = () => Bring("subtitles");
+        subtitles.Closed += (_, _) =>
+        {
+            subtitles = null;
+            listening?.Dispose();
+            listening = null;
+            Remember(s => s.Subtitles = false);
+            Refresh();
+        };
+        Listen();
+        subtitles.Show();
+        KeepAbove();
+        Remember(s => s.Subtitles = true);
+        Refresh();
+    }
+
+    void Listen()
+    {
+        listening = new SubtitleService(saved.SubtitleLook, folder);
+        var heard = listening;
+        var look = saved.SubtitleLook;
+        heard.Heard += line =>
+        {
+            // A line waiting for its translation is logged once it has it.
+            if (look.KeepLog && !line.Pending)
+                subtitleLog.Add(line);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (listening == heard)
+                    subtitles?.Add(line);
+            });
+        };
+        heard.StatusChanged += status =>
+        {
+            if (look.KeepLog)
+                subtitleLog.Note(status == "Off" ? "Stopped listening" : status);
+        };
+        if (look.KeepLog)
+            subtitleLog.Prune(look.LogDays, DateTime.Today);
+        heard.Start();
+    }
+
+    // Another app or a new model: listening starts over.
+    void RestartSubtitles()
+    {
+        if (subtitles == null)
+            return;
+        listening?.Dispose();
+        Listen();
+    }
+
     public void OpenItemLog()
     {
         if (itemLog == null)
@@ -1141,9 +1291,33 @@ public sealed class HubWindow : Window
     {
         var now = DateTimeOffset.UtcNow;
         var due = GameEvents.Due(eventsChecked, now, saved.Events);
+        var checkedBefore = eventsChecked;
         eventsChecked = now;
         foreach (var (_, names) in due)
             Alert(GameEvents.Text(names, saved.Events.Minutes), ToolTheme.Toolkit);
+        var hour = new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, 0, 0, TimeSpan.Zero);
+        if (saved.Events.MerchantHourly && checkedBefore < hour && now - hour < TimeSpan.FromMinutes(2))
+            Alert("Black Cloud Merchant has new stock", ToolTheme.Toolkit);
+    }
+
+    void GearSeen(Message message, DateTimeOffset _)
+    {
+        if (gear.See(message, app.Meter.LocalEntity ?? app.Engine.LocalEntity, saved.Gear) is { } change)
+            Dispatcher.UIThread.Post(() => GearAlert(change));
+    }
+
+    /// <summary>Says which set to switch to, and with "Press the key for me" on presses its key:
+    /// a few seconds after a zone change, so the loading screen has gone.</summary>
+    void GearAlert(GearSwitch change)
+    {
+        if (!saved.Gear.PressKeys)
+        {
+            Alert(GearWatch.Text(change, saved.Gear, pressed: false), ToolTheme.Toolkit);
+            return;
+        }
+
+        var wait = change.ZoneChange ? TimeSpan.FromSeconds(4) : TimeSpan.FromMilliseconds(300);
+        DispatcherTimer.RunOnce(() => Alert(GearWatch.Text(change, saved.Gear, GameKeys.Press(saved.Gear.KeyOf(change.Set))), ToolTheme.Toolkit), wait);
     }
 
     /// <summary>A sound, a note at the top of the screen and a banner on the phone map.</summary>

@@ -155,7 +155,8 @@ List<Frame> Split(params byte[][] chunks)
 
     Check(Decode(0x00, 0x8D, Cat(Var(4242), new byte[6])) is SelfHint { Entity: 4242 }, "self hint");
     // Stat updates, captured: one group of u32 values (kind 1), of u64 values (kind 2), or both (kind 3).
-    Check(Decode(0x00, 0x8D, Convert.FromHexString("C67D020100F15C000000000000")) is SelfHint { Entity: 16070, Hp: 23_793, Mana: null }, "a stat update gives your HP");
+    Check(Decode(0x00, 0x8D, Convert.FromHexString("C67D020100F15C000000000000")) is SelfHint { Entity: 16070, Hp: 23_793, Mana: null, Anyone: true }, "a stat update gives your HP");
+    Check(Decode(0x00, 0x8D, Convert.FromHexString("B80E01010624B20B00")) is SelfHint { Entity: 1848, Anyone: false } && Decode(0x00, 0x8D, Convert.FromHexString("AFF10102010024B20B0000000000")) is SelfHint { Entity: 30895, Anyone: true }, "an HP-only update, sent for monsters too, doesn't name you");
     Check(Decode(0x00, 0x8D, Convert.FromHexString("CC53010101CF0F0000")) is SelfHint { Entity: 10700, Mana: 4_047, Hp: null }, "a stat update gives your mana");
     Check(Decode(0x00, 0x8D, Cat(Var(3867), new byte[] { 1, 1, 3 }, BitConverter.GetBytes(126_800))) is SelfHint { Stamina: 126_800, Mana: null }, "a stat update gives your stamina");
     Check(Decode(0x00, 0x8D, Cat(Var(3867), new byte[] { 3, 1, 6 }, BitConverter.GetBytes(365_375), new byte[] { 1, 0 }, BitConverter.GetBytes(23_875L))) is SelfHint { Hp: 23_875, Stamina: null }, "both groups in one update");

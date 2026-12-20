@@ -164,6 +164,7 @@ List<Frame> Split(params byte[][] chunks)
     Check(effect is EffectCast { Caster: 4242, X: -80496f }, "effect with caster place");
 
     Check(Decode(0x00, 0x8D, Cat(Var(4242), new byte[6])) is SelfHint { Entity: 4242 }, "self hint");
+    Check(Decode(0x54, 0x36, Convert.FromHexString("F64D01")) is CombatMode { Entity: 9974, Pvp: true } && Decode(0x54, 0x36, Convert.FromHexString("F64D00")) is CombatMode { Pvp: false } && Decode(0x54, 0x36, Convert.FromHexString("F64D02")) is null, "switching to PvP or PvE mode");
 
     // Merchant: build a valid 357-byte tab with ten offers.
     var shop = new byte[357];
@@ -188,6 +189,8 @@ List<Frame> Split(params byte[][] chunks)
     shop[310] = 5;
     BinaryPrimitives.WriteInt64LittleEndian(shop.AsSpan(345), now.AddMinutes(30).ToUnixTimeMilliseconds());
     Check(Decode(0x91, 0x56, shop) is MerchantStock { Tab: 104, Offers.Count: 10 } m && m.Offers[0].Price == 80_000, "merchant stock");
+    shop[173] = 0x5d;
+    Check(Decode(0x91, 0x56, shop) is MerchantStock { Offers.Count: 10 }, "merchant stock whatever the byte between offers");
     shop[at - 34 + 26] = 1;
     Check(Decode(0x91, 0x56, shop) == null, "merchant with inconsistent price rejected");
 }

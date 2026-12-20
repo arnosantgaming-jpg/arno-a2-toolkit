@@ -37,6 +37,9 @@ public static class ItemTable
 
     public static int Count => Items.Count;
 
+    /// <summary>Whether the list has the item. Numbers it lacks are usually not items at all.</summary>
+    public static bool Known(uint item) => Items.ContainsKey(item);
+
     /// <summary>The item, or a stand-in naming its number when the list doesn't have it.</summary>
     public static ItemInfo Get(uint item) => Items.TryGetValue(item, out var info) ? info : new($"Item {item}", "", "Common");
 

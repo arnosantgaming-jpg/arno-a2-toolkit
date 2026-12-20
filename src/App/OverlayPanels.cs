@@ -124,7 +124,7 @@ public sealed class BarsSettingsPanel : UserControl
                         Set(v => bars.LowHp = v == "Off" ? 0 : int.Parse(v.Split(' ')[1], CultureInfo.InvariantCulture))),
                     OverlayUi.Tick("Fade when HP, mana and stamina are full", bars.Fade, on => { bars.Fade = on; changed(); }),
                     OverlayUi.Tick("Fade when you've done nothing for a moment", bars.IdleFade, on => { bars.IdleFade = on; changed(); }),
-                    Ui.Note("Drag the bars to move them. The game sends each value only when it changes, so a bar is blank until its first change. On KDE, System Settings → Shortcuts can give Show or hide HP bars a key."))
+                    Ui.Note("Drag the bars to move them. The game sends each value only when it changes, so a bar shows full, without numbers, until its first change. On KDE, System Settings → Shortcuts can give Show or hide HP bars a key."))
             }
         };
     }

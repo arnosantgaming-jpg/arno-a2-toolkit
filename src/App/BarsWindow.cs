@@ -35,14 +35,14 @@ public sealed class BarSettings
 /// <summary>
 /// Your HP, mana and stamina as wide bars to put anywhere on the screen. A hit leaves a pale strip
 /// that drains after a moment, so you see how much it took. The game sends a value only when
-/// it changes, so each bar learns its maximum from the highest value seen and is blank until
-/// its first change. A shield on you shows as a blue part after your HP, as in the game, with
+/// it changes, so each bar learns its maximum from the highest value seen and shows full,
+/// without numbers, until its first change. A shield on you shows as a blue part after your HP, as in the game, with
 /// what it has left after the HP numbers. They dim when you've done nothing for a moment. Drag to move; right-click
 /// for options.
 /// </summary>
 public sealed class BarsWindow : Window
 {
-    static readonly IBrush Track = new SolidColorBrush(Color.Parse("#080D16"), 0.82), Rim = Brush.Parse("#3A5270"), Chip = Brush.Parse("#F0DBA8"), Shield = Brush.Parse("#4FA3E8"), Label = Navy.OverlayText, Waiting = Brush.Parse("#8A9BB0");
+    static readonly IBrush Track = new SolidColorBrush(Color.Parse("#080D16"), 0.82), Rim = Brush.Parse("#05080D"), Chip = Brush.Parse("#F0DBA8"), Shield = Brush.Parse("#4FA3E8"), Label = Navy.OverlayText;
     static readonly TimeSpan ChipHold = TimeSpan.FromMilliseconds(500), FadeAfter = TimeSpan.FromSeconds(4), IdleAfter = TimeSpan.FromSeconds(2);
     readonly AppState app;
     readonly BarSettings saved;
@@ -72,9 +72,10 @@ public sealed class BarsWindow : Window
         TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
         Background = Brushes.Transparent;
 
-        hpTrack.Child = new Panel { Children = { Left(hpChip), Left(hpFill), Left(shieldFill), hpText } };
-        manaTrack.Child = new Panel { Children = { Left(manaFill), manaText } };
-        staminaTrack.Child = Left(staminaFill);
+        // The rim is drawn over the fill, so a full bar reaches its rounded ends.
+        hpTrack.Child = new Panel { Children = { Left(hpChip), Left(hpFill), Left(shieldFill), hpText, Outline() } };
+        manaTrack.Child = new Panel { Children = { Left(manaFill), manaText, Outline() } };
+        staminaTrack.Child = new Panel { Children = { Left(staminaFill), Outline() } };
         var stack = new StackPanel { Spacing = 3 };
         stack.Children.Add(hpTrack);
         stack.Children.Add(manaTrack);
@@ -176,7 +177,10 @@ public sealed class BarsWindow : Window
         staminaTrack.IsVisible = saved.Stamina;
         // Rounded ends, as the overlays' faces are.
         foreach (var track in new[] { hpTrack, manaTrack, staminaTrack })
+        {
             track.CornerRadius = new CornerRadius(Math.Min(track.Height / 2, 7));
+            ((Border)((Panel)track.Child!).Children[^1]).CornerRadius = track.CornerRadius;
+        }
         manaText.IsVisible = numbers;
         hpFill.Background = Brush.Parse(Pick(BarSettings.HpColors, saved.HpColor));
         manaFill.Background = Brush.Parse(Pick(BarSettings.ManaColors, saved.ManaColor));
@@ -187,7 +191,8 @@ public sealed class BarsWindow : Window
     {
         var now = DateTimeOffset.UtcNow;
         var own = app.Meter.Own();
-        double hp = own?.HpShare ?? 0, mana = own?.ManaShare ?? 0, stamina = own?.Stamina == null ? 1 : own.StaminaShare;
+        // Not sent yet: drawn full, which is how you usually are, until the first change.
+        double hp = own?.Hp == null ? 1 : own.HpShare, mana = own?.Mana == null ? 1 : own.ManaShare, stamina = own?.Stamina == null ? 1 : own.StaminaShare;
         // A hit drops the bar at once and leaves the chip; healing moves both together.
         if (hp < hpShown - 0.0005)
             hitAt = now;
@@ -209,8 +214,7 @@ public sealed class BarsWindow : Window
         shieldFill.Width = width * shieldWidth;
         bool low = own?.Hp != null && saved.LowHp > 0 && hp * 100 < saved.LowHp;
         hpFill.Opacity = low ? 0.6 + 0.4 * Math.Abs(Math.Sin(now.ToUnixTimeMilliseconds() / 260.0)) : 1;
-        hpText.Text = own?.Hp == null ? "HP shows after its first change" : Reading(own.Hp, own.MaxHp, saved.Numbers, own.Shield);
-        hpText.Foreground = own?.Hp == null ? Waiting : Label;
+        hpText.Text = Reading(own?.Hp, own?.MaxHp ?? 0, saved.Numbers, own?.Shield ?? 0);
         manaText.Text = Reading(own?.Mana, own?.MaxMana ?? 0, saved.Numbers);
 
         bool full = own is { Hp: not null, Mana: not null } && hp >= 0.999 && mana >= 0.999 && (!saved.Stamina || stamina >= 0.999);
@@ -231,7 +235,9 @@ public sealed class BarsWindow : Window
 
     static string Pick((string Name, string Color)[] colors, string name) => colors.FirstOrDefault(c => c.Name == name).Color ?? colors[0].Color;
 
-    static Border Frame() => new() { Background = Track, BorderBrush = Rim, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), ClipToBounds = true };
+    static Border Frame() => new() { Background = Track, CornerRadius = new CornerRadius(3), ClipToBounds = true };
+
+    static Border Outline() => new() { BorderBrush = Rim, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), IsHitTestVisible = false };
 
     static Border Left(Border fill)
     {

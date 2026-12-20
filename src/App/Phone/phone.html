@@ -3,50 +3,131 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#05070d">
+<meta name="theme-color" content="#080d16">
 <meta name="referrer" content="no-referrer">
-<title>A2 Map</title>
+<title>A2 Toolkit</title>
 <style>
-  :root { color-scheme: dark; --ink: #05070d; --panel: #0a111dee; --rim: #1f3350; --bright: #e6edf8; --soft: #aebbcf; }
+  :root {
+    color-scheme: dark;
+    --bg: #080d16; --side: #0b111d; --s1: #101a29; --s2: #152236; --s3: #1c2b40;
+    --line: #26364c; --line2: #3a5270; --text: #e8eef7; --text2: #a8b7ca; --muted: #71839a;
+    --accent: #339dff; --ok: #29d391; --warn: #f2b94b; --bad: #f05b65;
+  }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--ink); color: var(--bright); font: 14px/1.3 system-ui, sans-serif; }
-  body { display: flex; flex-direction: column; }
-  #map { flex: 1; min-height: 0; width: 100%; display: block; touch-action: none; }
-  header, footer { background: var(--panel); padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)); }
-  header { padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid var(--rim); }
-  footer { padding-bottom: max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--rim); }
-  .row { display: flex; gap: 6px; }
-  button { flex: 1; min-width: 0; min-height: 44px; padding: 4px; color: var(--bright); background: #0c1626; border: 1px solid var(--rim); border-radius: 8px; font: inherit; font-weight: 600; }
-  button:active { filter: brightness(1.4); }
-  button:disabled { opacity: .4; }
-  .tool[aria-pressed=true] { border-color: var(--tint); color: var(--ink); background: var(--tint); }
-  #awake[aria-pressed=true] { border-color: #f2b632; color: #f2b632; }
-  #turn[aria-pressed=true], #centre[aria-pressed=true] { border-color: #4fc3f7; color: #4fc3f7; }
-  #guide { margin-top: 6px; min-height: 18px; color: var(--soft); font-size: 13px; }
-  #guide div { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #banner { position: fixed; left: 8px; right: 8px; top: calc(112px + env(safe-area-inset-top)); padding: 10px; border-radius: 8px; background: #3a2506; border: 1px solid #f2b632; text-align: center; }
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bg); color: var(--text); font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  /* Upright: the map on top, the controls below. Turned: the map left, the controls right. */
+  /* Upright: the status on top, the map under it, the controls below. Turned: the map left, the rest right. */
+  body { display: grid; height: 100dvh; grid-template-columns: 100%; grid-template-rows: auto 44% minmax(0, 1fr); grid-template-areas: "top" "map" "panel"; }
+  #top { grid-area: top; min-width: 0; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left)); }
+  #mapbox { grid-area: map; position: relative; min-height: 0; overflow: hidden; margin: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); border: 1px solid var(--line); border-radius: 12px; }
+  @media (orientation: landscape) {
+    body { grid-template-columns: 60% 40%; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "map top" "map panel"; }
+    #mapbox { margin: 0; border: 0; border-right: 1px solid var(--line); border-radius: 0; }
+    #top { padding-bottom: 0; }
+  }
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .float { position: absolute; display: flex; flex-direction: column; gap: 6px; top: 10px; right: 10px; }
+  .float button { width: 42px; height: 42px; border-radius: 10px; background: #101a29e6; border: 1px solid var(--line2); color: var(--text); font: 600 18px system-ui, sans-serif; display: grid; place-items: center; }
+  .float button[aria-pressed=true] { color: var(--accent); border-color: var(--accent); }
+  #where { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); padding: 5px 10px; border-radius: 9px; background: #101a29e6; border: 1px solid var(--line); font-size: 12.5px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #banner { position: absolute; left: 10px; right: 62px; top: 10px; padding: 9px 12px; border-radius: 10px; background: #3a2a0ae6; border: 1px solid var(--warn); color: #ffe7b0; font-weight: 600; font-size: 13px; }
   #banner[hidden] { display: none; }
+
+  #panel { grid-area: panel; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 10px; }
+  .card { background: var(--s1); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .card h2 { margin: 0 0 10px; font-size: 11px; letter-spacing: 1.2px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+  .status { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); flex: none; }
+  .facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; color: var(--text2); font-size: 12.5px; }
+  .facts b { color: var(--text); font-weight: 600; }
+  .chips { display: flex; gap: 6px; }
+  .chip { flex: 1; min-height: 38px; border-radius: 9px; border: 1px solid var(--line2); background: var(--s2); color: var(--text2); font: 600 13px system-ui, sans-serif; }
+  .chip[aria-pressed=true] { background: var(--tint); border-color: var(--tint); color: #06101c; }
+  /* Buttons as deck keys: an icon and a name; a lit key is an overlay that's on. */
+  .deck { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  @media (orientation: portrait) and (min-width: 520px) { .deck { grid-template-columns: repeat(4, 1fr); } }
+  .deck.small { margin-top: 10px; }
+  .deck.small .key { aspect-ratio: 1.45 / 1; }
+  .key { position: relative; aspect-ratio: 1 / 1; min-width: 0; border-radius: 14px; border: 1px solid var(--line2); padding: 8px 6px;
+    background: linear-gradient(180deg, #182639, #0e1826); color: var(--muted); box-shadow: inset 0 1px 0 #ffffff12, 0 3px 0 #02050a;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font: 650 11.5px/1.15 system-ui, sans-serif; text-align: center; transition: transform .08s, box-shadow .15s; }
+  .key svg { width: 30px; height: 30px; flex: none; }
+  .deck.small .key svg { width: 24px; height: 24px; }
+  .key .label { color: var(--text2); max-width: 100%; }
+  .key .live { max-width: 100%; font-size: 10px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .key::after { content: ""; position: absolute; top: 8px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--line2); }
+  .key[aria-pressed=true] { border-color: var(--tint); color: var(--tint); background: linear-gradient(180deg, var(--glow), #0e1826 85%); box-shadow: 0 0 16px var(--glow), inset 0 1px 0 #ffffff1c, 0 3px 0 #02050a; }
+  .key[aria-pressed=true] .label { color: var(--text); }
+  .key[aria-pressed=true]::after { background: var(--tint); box-shadow: 0 0 6px var(--tint); }
+  .key.action { color: var(--tint); }
+  .key.action::after { display: none; }
+  .key:active { transform: translateY(2px) scale(.97); box-shadow: inset 0 1px 0 #ffffff12, 0 1px 0 #02050a; }
+  .key:disabled { opacity: .35; }
+  .key.flash { box-shadow: 0 0 18px var(--glow), inset 0 1px 0 #ffffff1c; border-color: var(--tint); }
+  @media (orientation: landscape) { .key { aspect-ratio: 1.3 / 1; } .deck.small .key { aspect-ratio: 1.8 / 1; } }
+  /* The map can be put away: the controls then take the whole screen and the overlay keys grow to fill it. */
+  #mapflip { margin-left: auto; display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line2); background: var(--s2); color: var(--text2); font: 600 12.5px system-ui, sans-serif; }
+  #mapflip svg { width: 17px; height: 17px; }
+  #mapflip[aria-pressed=true] { color: var(--accent); border-color: var(--accent); }
+  .notice { margin-top: 8px; padding: 7px 10px; border-radius: 9px; background: #3a2a0a; border: 1px solid var(--warn); color: #ffe7b0; font-weight: 600; font-size: 12.5px; }
+  .notice[hidden], body:not(.nomap) .notice { display: none; }
+  body.nomap { grid-template-columns: 100%; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top" "panel"; }
+  body.nomap #mapbox { display: none; }
+  body.nomap #panel { padding-top: 0; }
+  body.nomap .tools { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  body.nomap #tools { flex: 1 1 0; min-height: 0; grid-auto-rows: minmax(0, 1fr); }
+  body.nomap #tools .key { aspect-ratio: auto; min-height: 0; overflow: hidden; }
+  body.nomap #tools .key { gap: 4px; padding: 6px; font-size: 12.5px; }
+  body.nomap #tools .key .live { font-size: 10.5px; }
+  body.nomap .deck.small .key { aspect-ratio: auto; height: 46px; flex-direction: row; gap: 7px; }
+  body.nomap .deck.small .key svg { width: 20px; height: 20px; }
+  body.nomap .note { display: none; }
+  @media (orientation: landscape) {
+    /* The status and map controls on the left, the overlay keys on the right. */
+    body.nomap { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top tools" "side tools"; gap: 10px;
+      padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+    body.nomap #top { padding: 0; }
+    body.nomap #panel { display: contents; }
+    body.nomap .mapcard { grid-area: side; align-self: start; }
+    body.nomap .tools { grid-area: tools; }
+    body.nomap #tools { grid-template-columns: repeat(4, 1fr); }
+  }
+  .note { font-size: 11.5px; color: var(--muted); }
   video { position: fixed; width: 1px; height: 1px; opacity: .01; pointer-events: none; }
 </style>
 </head>
 <body>
-<header>
-  <div class="row" id="tools"></div>
-  <div id="guide" aria-live="polite"></div>
-</header>
-<canvas id="map"></canvas>
-<div id="banner" role="alert" hidden></div>
-<footer>
-  <div class="row">
-    <button id="out" aria-label="Zoom out">−</button>
+<section id="mapbox">
+  <canvas id="map"></canvas>
+  <div id="banner" role="alert">Connecting to the toolkit…</div>
+  <div class="float">
     <button id="in" aria-label="Zoom in">+</button>
+    <button id="out" aria-label="Zoom out">−</button>
     <button id="centre" aria-label="Centre on me" aria-pressed="true">◎</button>
     <button id="turn" aria-label="Turn map with the camera" aria-pressed="false">N</button>
-    <button id="next" aria-label="Next spot">⟳</button>
-    <button id="check" aria-label="Mark this cube spot checked">✓</button>
-    <button id="awake" aria-label="Keep the screen on" aria-pressed="false">☀</button>
   </div>
-</footer>
+  <div id="where" hidden></div>
+</section>
+<header id="top">
+  <div class="card">
+    <div class="status"><span class="dot" id="dot"></span><span id="status">Connecting…</span>
+      <button id="mapflip" aria-pressed="true" aria-label="Show the map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg><span>Map</span></button></div>
+    <div class="facts" id="facts"></div>
+    <div class="notice" id="notice" role="alert" hidden></div>
+  </div>
+</header>
+<main id="panel">
+  <div class="card mapcard">
+    <h2>Map</h2>
+    <div class="chips" id="layers"></div>
+    <div class="deck small" id="mapkeys"></div>
+  </div>
+  <div class="card tools">
+    <h2>Overlays on your PC</h2>
+    <div class="deck" id="tools"></div>
+  </div>
+  <div class="note">Controls the toolkit only, never the game.</div>
+</main>
 <script>
 "use strict";
 const key = new URLSearchParams(location.search).get("k") || "";
@@ -122,12 +203,22 @@ function marker(shape, x, y, radius, fill, edge) {
   context.restore();
 }
 
+// Drawn by hand: older phone browsers have no roundRect.
+function pill(x, y, w, h, r) {
+  context.beginPath();
+  context.moveTo(x + r, y);
+  context.arcTo(x + w, y, x + w, y + h, r);
+  context.arcTo(x + w, y + h, x, y + h, r);
+  context.arcTo(x, y + h, x, y, r);
+  context.arcTo(x, y, x + w, y, r);
+  context.closePath();
+}
+
 function label(text, x, y, fill) {
   context.font = "bold 13px system-ui, sans-serif";
   const width = context.measureText(text).width + 8;
   context.fillStyle = fill;
-  context.beginPath();
-  context.roundRect(x - width / 2, y - 9, width, 18, 4);
+  pill(x - width / 2, y - 9, width, 18, 4);
   context.fill();
   context.fillStyle = "#000";
   context.textAlign = "center";
@@ -139,7 +230,7 @@ let painted = 0;
 function draw(now) {
   requestAnimationFrame(draw);
   // Thirty frames a second are plenty for a map, and easier on the phone's battery.
-  if (!state || now - painted < 32) return;
+  if (!state || mapHidden || now - painted < 32) return;
   painted = now;
   const { w, h } = size(), ratio = window.devicePixelRatio || 1;
   if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
@@ -254,43 +345,127 @@ function draw(now) {
   }
 }
 
-function buildTools() {
-  const row = $("tools");
+function element(tag, className, text) {
+  const made = document.createElement(tag);
+  if (className) made.className = className;
+  if (text !== undefined) made.textContent = text;
+  return made;
+}
+
+function buildLayers() {
+  const row = $("layers");
   for (const layer of state.layers) {
-    const button = document.createElement("button");
-    button.className = "tool";
-    button.textContent = layer.name;
+    const button = element("button", "chip", layer.name);
     button.style.setProperty("--tint", layer.color);
     button.setAttribute("aria-pressed", chosen.has(layer.id));
     button.onclick = () => {
       if (chosen.has(layer.id)) chosen.delete(layer.id); else chosen.add(layer.id);
       button.setAttribute("aria-pressed", chosen.has(layer.id));
       remember("layers", [...chosen]);
-      showGuide();
+      showKeys();
     };
     row.append(button);
   }
 }
 
-function showGuide() {
+function showKeys() {
   const active = state.layers.filter(l => chosen.has(l.id));
-  const guide = $("guide");
-  guide.textContent = "";
-  for (const layer of active) {
-    const part = document.createElement("div");
-    part.style.color = layer.spot;
-    part.textContent = layer.guidance;
-    guide.append(part);
-  }
   $("next").disabled = !active.some(l => l.spots.length > 1);
   $("check").disabled = !chosen.has("cubes") || !state.layers.some(l => l.id === "cubes" && l.spots.length);
 }
 
-let alerted = 0;
+// Line icons, drawn in the key's colour.
+const icons = {
+  meter: '<path d="M5 20V11M10 20V5M15 20v-7M20 20V8"/>',
+  bars: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  minimap: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  resources: '<path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z"/><path d="M5 19l7-7"/>',
+  pets: '<circle cx="7" cy="9" r="1.8"/><circle cx="11" cy="5.5" r="1.8"/><circle cx="15.5" cy="6.5" r="1.8"/><circle cx="18" cy="11" r="1.8"/><path d="M8 17c0-3 2-5 4.5-5S17 14 17 16.5 15 20 12.5 19 8 20 8 17z"/>',
+  cubes: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
+  session: '<ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5M5 11.5v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/>',
+  itemlog: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  ping: '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.8 16a5 5 0 0 1 6.4 0"/><circle cx="12" cy="19.5" r="1.2"/>',
+  restart: '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5"/>',
+  clear: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/>',
+  next: '<path d="M5 12h12M12 6l6 6-6 6"/>',
+  check: '<path d="M4.5 12.5l5 5 10-11"/>',
+  awake: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>'
+};
+const svg = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || icons.minimap}</svg>`;
 
+function deckKey(icon, label, tint, action) {
+  const made = element("button", "key" + (action ? " action" : ""));
+  made.style.setProperty("--tint", tint);
+  made.style.setProperty("--glow", tint + "40");
+  made.innerHTML = svg(icon);
+  made.append(element("span", "label", label));
+  return made;
+}
+
+// A one-off press lights the key for a moment.
+function flash(made) {
+  made.classList.add("flash");
+  setTimeout(() => made.classList.remove("flash"), 350);
+}
+
+const mapKeys = {
+  next: deckKey("next", "Next spot", "#65bfff", true),
+  check: deckKey("check", "Cube checked", "#b879ff", true),
+  awake: deckKey("awake", "Keep screen on", "#f2b94b")
+};
+mapKeys.awake.setAttribute("aria-pressed", "false");
+mapKeys.next.id = "next";
+mapKeys.check.id = "check";
+mapKeys.awake.id = "awake";
+$("mapkeys").append(mapKeys.next, mapKeys.check, mapKeys.awake);
+
+// The toolkit's status and a key per overlay, plus the shortcuts; keys are kept, only their state changes.
+const keys = new Map();
+function showToolkit(kit) {
+  if (!kit) return;
+  $("status").textContent = kit.status;
+  $("dot").style.background = kit.connected ? "var(--ok)" : kit.session ? "var(--accent)" : "var(--warn)";
+  const facts = $("facts");
+  facts.textContent = "";
+  const fact = (name, value) => { if (value === null || value === undefined || value === "") return; const part = element("span", "", name + " "); part.append(element("b", "", value)); facts.append(part); };
+  fact("", kit.character);
+  fact("", kit.region);
+  fact("Session", kit.session);
+  fact("Ping", kit.ping != null ? kit.ping + " ms" : null);
+  fact("", kit.next);
+  const shortcuts = [];
+  for (const tool of kit.tools) {
+    let made = keys.get(tool.key);
+    if (!made) {
+      made = deckKey(tool.key, tool.name, tool.color);
+      made.append(element("span", "live"));
+      made.setAttribute("aria-label", "Show " + tool.name);
+      made.onclick = () => {
+        made.setAttribute("aria-pressed", made.getAttribute("aria-pressed") !== "true");
+        send("toggle", null, "tool=" + tool.key);
+      };
+      $("tools").append(made);
+      keys.set(tool.key, made);
+    }
+    made.querySelector(".live").textContent = tool.on ? tool.live : "Off";
+    made.setAttribute("aria-pressed", tool.on);
+    if (tool.quick) shortcuts.push(tool);
+  }
+  for (const tool of shortcuts)
+    if (!keys.has("quick-" + tool.key)) {
+      const made = deckKey(tool.key === "session" ? "restart" : "clear", tool.quick, tool.color, true);
+      made.onclick = () => { flash(made); send("quick", null, "tool=" + tool.key); };
+      $("tools").append(made);
+      keys.set("quick-" + tool.key, made);
+    }
+}
+
+let alerted = 0;
 function banner(text) {
   $("banner").hidden = !text;
   $("banner").textContent = text || "";
+  $("notice").hidden = !text;
+  $("notice").textContent = text || "";
 }
 
 async function poll() {
@@ -307,7 +482,7 @@ async function poll() {
     // The cone goes unread for moments: keep the last direction up to 10 s rather than snap north up.
     if (next.heading != null) { heading = next.heading; headingAt = Date.now(); }
     else if (Date.now() - headingAt > 10000) heading = null;
-    if (first) buildTools();
+    if (first) buildLayers();
     for (const layer of next.layers)
       if (revisions[layer.id] !== layer.revision || moved) {
         const asked = await fetch(link("/dots", `layer=${layer.id}`), { cache: "no-store" });
@@ -318,10 +493,15 @@ async function poll() {
       if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
     }
     banner(next.alert ? next.alert.text : next.problem);
-    showGuide();
+    $("where").hidden = false;
+    $("where").textContent = next.player ? next.region.replace(/[_-]/g, " ") : "Position unknown · " + next.region.replace(/[_-]/g, " ");
+    showKeys();
     showButtons();
+    showToolkit(next.toolkit);
   } catch {
     banner("Can't reach the toolkit. Check it's running and that this phone is on the same Wi-Fi.");
+    $("status").textContent = "Not connected";
+    $("dot").style.background = "var(--bad)";
   }
   setTimeout(poll, document.hidden ? 2000 : 400);
 }
@@ -347,12 +527,22 @@ function zoomBy(factor, anchor) {
   remember("zoom", zoom);
 }
 
+// Putting the map away gives its half of the screen to the controls; the phone remembers the choice.
+let mapHidden = remembered("nomap", false);
+function showMap() {
+  document.body.classList.toggle("nomap", mapHidden);
+  $("mapflip").setAttribute("aria-pressed", !mapHidden);
+  $("mapflip").setAttribute("aria-label", mapHidden ? "Show the map" : "Hide the map");
+}
+$("mapflip").onclick = () => { mapHidden = !mapHidden; remember("nomap", mapHidden); showMap(); };
+showMap();
+
 $("out").onclick = () => zoomBy(.8);
 $("in").onclick = () => zoomBy(1.25);
 $("centre").onclick = () => { follow = true; showButtons(); };
 $("turn").onclick = () => { turning = !turning; remember("turn", turning); showButtons(); };
-$("next").onclick = () => { for (const layer of state.layers) if (chosen.has(layer.id) && layer.spots.length) send("next", layer.id); };
-$("check").onclick = () => send("check");
+$("next").onclick = () => { flash($("next")); for (const layer of state.layers) if (chosen.has(layer.id) && layer.spots.length) send("next", layer.id); };
+$("check").onclick = () => { flash($("check")); send("check"); };
 
 // Fingers on the map: one drags, two pinch, a quick tap picks a numbered spot, a double tap recentres.
 const fingers = new Map();

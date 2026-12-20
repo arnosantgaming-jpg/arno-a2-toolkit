@@ -9,6 +9,10 @@ using Avalonia.VisualTree;
 
 [assembly: System.Runtime.Versioning.SupportedOSPlatform("linux")]
 
+// The subtitles start this program again to run Whisper on its own.
+if (args.Length > 0 && args[0] == SpeechProcess.Flag)
+    return SpeechProcess.Run(args);
+
 // Renders every window with a synthetic session and checks the basics. Usage: AppTests <output folder>
 string output = Path.GetFullPath(args.Length > 0 ? args[0] : "test-results/app");
 Directory.CreateDirectory(output);
@@ -111,15 +115,16 @@ Dispatcher.UIThread.RunJobs();
 Check(cubeNote.Title == KdeWindowRules.AlertTitle && cubeNote.Topmost && Text(cubeNote).Contains("Owllau"), "the alert stays on top");
 Save(cubeNote, "cube-alert.png");
 cubeNote.Close();
-// Timed events: server clock GMT+9 (Taiwan GMT+8); 12:00 UTC is 21:00 on Global.
+// Timed events: 08:00 UTC, when a rift opened on Global.
 var events = new EventAlerts { Shugo = true, AirRaid = true, Rift = true, Minutes = 2 };
-var noon = DateTimeOffset.Parse("2026-11-06T12:00:00Z");
-Check(GameEvents.StartingAt(noon, events).SequenceEqual(new[] { GameEvents.Shugo, GameEvents.Rift }), "21:00 on Global has the Shugo Festival and a rift");
+var noon = DateTimeOffset.Parse("2026-11-15T08:00:00Z");
+Check(GameEvents.StartingAt(noon, events).SequenceEqual(new[] { GameEvents.Shugo, GameEvents.Rift }), "17:00 on Global has the Shugo Festival and a rift");
 Check(GameEvents.StartingAt(noon.AddMinutes(30), events).SequenceEqual(new[] { GameEvents.AirRaid }), "half past has the Dimensional Invasion");
 Check(!GameEvents.StartingAt(noon.AddHours(1), events).Contains(GameEvents.Rift), "rifts are three hours apart");
-Check(GameEvents.StartingAt(noon.AddHours(2), new EventAlerts { Rift = true, Server = "Korea" }).Contains(GameEvents.Rift)
-    && !GameEvents.StartingAt(noon, new EventAlerts { Rift = true, Server = "Korea" }).Any(), "Korea's rifts open two hours after Global's");
-Check(GameEvents.StartingAt(noon.AddHours(3), new EventAlerts { Rift = true, Server = "Taiwan" }).Contains(GameEvents.Rift), "Taiwan's rifts follow its own clock, an hour behind Korea's");
+Check(GameEvents.StartingAt(noon.AddHours(1), new EventAlerts { Rift = true, RiftHour = 0 }).Contains(GameEvents.Rift)
+    && !GameEvents.StartingAt(noon, new EventAlerts { Rift = true, RiftHour = 0 }).Any(), "another server's rift hours can be chosen");
+Check(GameEvents.RiftTimes(2, TimeSpan.FromHours(5.5)) == "01:30, 04:30, 07:30 … every 3 hours" && GameEvents.RiftTimes(0, TimeSpan.Zero) == "00:00, 03:00, 06:00 … every 3 hours", "the rift choices read in this PC's time");
+Check(GameEvents.NextStock(DateTimeOffset.Parse("2026-11-16T04:32:00Z")) == DateTimeOffset.Parse("2026-11-16T05:00:00Z") && GameEvents.NextStock(DateTimeOffset.Parse("2026-11-16T05:00:00Z")) == DateTimeOffset.Parse("2026-11-16T06:00:00Z"), "the merchant's stock changes on the hour");
 Check(!GameEvents.StartingAt(noon, new EventAlerts { Rift = true }).Contains(GameEvents.Shugo), "only the chosen events alert");
 var due = GameEvents.Due(noon.AddMinutes(-2).AddSeconds(-1), noon.AddMinutes(-2), events);
 Check(due is [{ Names: [GameEvents.Shugo, GameEvents.Rift] }] && due[0].Start == noon, "the alert comes the chosen minutes before");
@@ -133,6 +138,151 @@ Dispatcher.UIThread.RunJobs();
 Check(Text(eventPanel).Contains("Spacetime Rift") && Text(eventPanel).Contains("Next, on this PC's clock"), "the event alerts page lists the events and when they're next");
 Save(eventPanel, "event-alerts.png");
 eventPanel.Close();
+var gearOn = new GearSettings();
+var watch = new GearWatch();
+Check(watch.See(new ZoneEntered(20, null, null), 1848, gearOn) is { Reason: "Abyss", Set: GearSet.PvP, ZoneChange: true } && watch.See(new ZoneEntered(20, null, null), 1848, gearOn) == null && watch.Region("abyss", gearOn) == null, "entering the Abyss asks for the PvP set, once");
+Check(watch.See(new ZoneEntered(600_002, null, null), 1848, gearOn) is { Reason: "Expedition", Set: GearSet.PvE } && watch.See(new ZoneEntered(1010, null, null), 1848, gearOn) == null, "entering an expedition asks for the PvE set");
+Check(watch.See(new ZoneEntered(77, null, null), 1848, gearOn) == null && watch.Region("abyss", gearOn) is { Set: GearSet.PvP, ZoneChange: false } && watch.Region("abyss", gearOn) == null, "the Abyss is also recognised by its map");
+Check(watch.See(new CombatMode(1848, true), 1848, gearOn) is { Set: GearSet.PvP } && watch.See(new CombatMode(1848, false), 1848, gearOn) is { Set: GearSet.PvE } && watch.See(new CombatMode(555, true), 1848, gearOn) == null, "your PvP or PvE mode asks for that set; others' don't");
+Check(watch.See(new CombatMode(1848, true), 1848, new GearSettings { Mode = false }) == null && new GearWatch().See(new ZoneEntered(20, null, null), 1, new GearSettings { Abyss = false }) == null, "each trigger can be turned off");
+Check(GearWatch.Text(new("Abyss", GearSet.PvP, true), gearOn, false) == "Abyss: switch to your PvP set — Page Up" && GearWatch.Text(new("PvE mode", GearSet.PvE, false), gearOn, true) == "PvE mode: switched to your PvE set (Home)", "the note names the set and its key");
+Check(!gearOn.PressKeys && GameKeys.Names.Contains("Home") && GameKeys.Names.Contains("Page Up") && !GameKeys.Press("No such key"), "pressing keys is off by default");
+var gearPanel = new Window { Width = 620, Height = 760, Content = new GearSettingsPanel(gearOn, () => { }) };
+gearPanel.Show();
+Dispatcher.UIThread.RunJobs();
+Check(Text(gearPanel).Contains("software macro") && Text(gearPanel).Contains("Entering an expedition"), "the gear sets page warns that pressing keys is a macro");
+Save(gearPanel, "gear-sets.png");
+gearPanel.Close();
+float[] Tone(double seconds, float level) => Enumerable.Range(0, (int)(seconds * SpeechCutter.Rate)).Select(i => level * MathF.Sin(i * 0.12f)).ToArray();
+var cutter = new SpeechCutter();
+var heardPhrases = cutter.Feed(Tone(1, 0.001f)).Concat(cutter.Feed(Tone(1.5, 0.3f))).Concat(cutter.Feed(Tone(1, 0.001f))).ToList();
+Check(heardPhrases.Count == 1 && heardPhrases[0].Length is > 28_000 and < 40_000, "speech between pauses comes out as one phrase");
+Check(cutter.Feed(Tone(0.1, 0.3f)).Concat(cutter.Feed(Tone(1.2, 0.001f))).Count() == 0, "a click is too short to be a phrase");
+Check(new SpeechCutter().Feed(Tone(14, 0.3f)).Count == 1, "a long stretch of speech is cut at 8 seconds");
+var quietCutter = new SpeechCutter();
+var quietPhrases = quietCutter.Feed(Tone(1, 0.0002f)).Concat(quietCutter.Feed(Tone(1.5, 0.008f))).Concat(quietCutter.Feed(Tone(1, 0.0002f))).ToList();
+Check(quietPhrases.Count == 1 && Math.Abs(quietPhrases[0].Max(Math.Abs) - 0.8f) < 0.01f, "speech at a low system volume is heard and raised to a normal level");
+Check(SubtitleService.Clean("*thud*") == "" && SubtitleService.Clean("-") == "" && SubtitleService.Clean("[Music] ♪") == "" && SubtitleService.Clean("- I didn't do that. - Me neither.") == "I didn't do that. Me neither." && SubtitleService.Clean("-좀 봐주세요. *gunshot*") == "좀 봐주세요.", "sounds Whisper describes are left out");
+Check(SubtitleLanguages.Same("ko", "ko") && SubtitleLanguages.Same("zh", "zh-CN") && !SubtitleLanguages.Same("ko", "en"), "a line already in the subtitle language isn't sent to Google");
+var google = new FakeHttp("{\"data\":{\"translations\":[{\"translatedText\":\"Enemy coming right, focus fire together\",\"detectedSourceLanguage\":\"ko\"}]}}");
+Check(await SubtitleService.Translate("적 오른쪽으로 온다", "en", "test-key", google) == "Enemy coming right, focus fire together" && google.Sent.Contains("target=en") && google.Sent.Contains("key=test-key"), "Google's translation is read");
+Check(await SubtitleService.Translate("x", "en", "bad-key", new FakeHttp("{\"error\":{}}", System.Net.HttpStatusCode.Forbidden)) == null, "a refused key gives no translation");
+var groqHttp = new ScriptedHttp((200, "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"Enemy coming right\"}}]}"));
+var groqAnswer = await CloudTranslators.Translate("Groq", "적 오른쪽으로 온다", "English", "gk", "openai/gpt-oss-120b", groqHttp);
+Check(groqAnswer.Text == "Enemy coming right" && groqHttp.Sent[0].Auth == "Bearer gk" && groqHttp.Sent[0].Body.Contains("\"reasoning_effort\":\"low\"") && groqHttp.Sent[0].Body.Contains("적 오른쪽으로 온다") && groqHttp.Sent[0].Url.EndsWith("/chat/completions"), "Groq's translation is read, with little reasoning");
+var groqRetry = new ScriptedHttp((400, "{\"error\":{\"message\":\"reasoning_effort not supported\"}}"), (200, "{\"choices\":[{\"message\":{\"content\":\"<think>hmm</think>Fall back\"}}]}"));
+Check((await CloudTranslators.Translate("Groq", "빠져", "English", "gk", "openai/gpt-oss-20b", groqRetry)).Text == "Fall back" && groqRetry.Sent.Count == 2 && !groqRetry.Sent[1].Body.Contains("reasoning_effort"), "Groq is asked again without reasoning when it refuses it, and written-out thinking is dropped");
+var geminiHttp = new ScriptedHttp((200, "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"thinking…\",\"thought\":true},{\"text\":\"Healers, fall back\"}]}}]}"));
+var geminiAnswer = await CloudTranslators.Translate("Gemini", "힐러 뒤로 빠져", "English", "mk", "gemini-3.5-flash-lite", geminiHttp);
+Check(geminiAnswer.Text == "Healers, fall back" && geminiHttp.Sent[0].Key == "mk" && !geminiHttp.Sent[0].Url.Contains("mk") && geminiHttp.Sent[0].Url.Contains("gemini-3.5-flash-lite:generateContent"), "Gemini's translation is read without its thinking, the key kept out of the address");
+var limited = await CloudTranslators.Translate("Gemini", "x", "English", "mk", "gemini-3.5-flash-lite", new ScriptedHttp((429, "{}")));
+Check(limited.Text == null && limited.Problem.Contains("free limit"), "a used-up free limit is explained");
+var groqModels = await CloudTranslators.Models("Groq", "gk", new ScriptedHttp((200, "{\"data\":[{\"id\":\"openai/gpt-oss-120b\",\"active\":true},{\"id\":\"whisper-large-v3\",\"active\":true},{\"id\":\"qwen/qwen3.6-27b\",\"active\":true},{\"id\":\"old-model\",\"active\":false}]}")));
+Check(groqModels != null && groqModels.SequenceEqual(new[] { "openai/gpt-oss-120b", "qwen/qwen3.6-27b" }), "Groq's chat models are listed, without speech or retired ones");
+var geminiModels = await CloudTranslators.Models("Gemini", "mk", new ScriptedHttp((200, "{\"models\":[{\"name\":\"models/gemini-3.5-flash-lite\",\"supportedGenerationMethods\":[\"generateContent\"]},{\"name\":\"models/text-embedding-004\",\"supportedGenerationMethods\":[\"embedContent\"]},{\"name\":\"models/gemini-3.8-flash\",\"supportedGenerationMethods\":[\"generateContent\",\"countTokens\"]}]}")));
+Check(geminiModels != null && geminiModels.SequenceEqual(new[] { "gemini-3.5-flash-lite", "gemini-3.8-flash" }), "Gemini's models that write text are listed");
+Check(CloudTranslators.Pick("Gemini", "gemini-gone", new[] { "gemini-3.1-flash-lite", "gemini-3.9-flash-lite", "gemini-4.0-flash-lite-preview", "gemini-3.8-flash" }) == "gemini-3.9-flash-lite"
+    && CloudTranslators.Pick("Groq", "qwen/qwen3.6-27b", groqModels) == "qwen/qwen3.6-27b" && CloudTranslators.Pick("Groq", "gone", groqModels) == "openai/gpt-oss-120b", "a model that's gone is replaced by a good one still offered");
+Check(new SubtitleSettings().Translator == "Groq" && SubtitleLanguages.NameOf("ja") == "Japanese" && ModelFile.Translation.Size == "2.5 GB" && ModelFile.Speech.Size == "574 MB", "translation choices and model sizes");
+string localModels = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "arno-a2-toolkit");
+// Off the window's thread, as in the toolkit, while the test window keeps running.
+T Wait<T>(Func<Task<T>> work)
+{
+    var running = Task.Run(work);
+    while (!running.IsCompleted)
+    {
+        Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(20);
+    }
+
+    return running.Result;
+}
+
+SpeechProcess.Command = () => new System.Diagnostics.ProcessStartInfo("sh") { ArgumentList = { "-c", "exit 134" } };
+Check(Wait(() => Throws<SpeechStopped>(() => SpeechProcess.Start("model", true, "auto", CancellationToken.None))), "a speech helper that dies at start is noticed");
+SpeechProcess.Command = () => new System.Diagnostics.ProcessStartInfo("sh") { ArgumentList = { "-c", "echo '{\"ready\":true}'; head -c 8 >/dev/null; echo 'ggml_vulkan: Device memory allocation of size 1 failed. ErrorOutOfDeviceMemory' >&2; exit 134" } };
+string dyingWhy = Wait(async () =>
+{
+    using var dying = await SpeechProcess.Start("model", true, "auto", CancellationToken.None);
+    try
+    {
+        await dying.Recognise(new float[16000], CancellationToken.None);
+        return "";
+    }
+    catch (SpeechStopped e)
+    {
+        return e.Message;
+    }
+});
+Check(dyingWhy.Contains("ran out of memory"), "a speech helper that runs out of graphics memory mid-phrase is noticed, not the toolkit's end");
+
+SpeechProcess.Command = () => new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!);
+// Whisper itself, on the processor: slow, so only when asked for.
+if (ModelFile.Speech.On(localModels) && Environment.GetEnvironmentVariable("WHISPER_TEST") == "1")
+{
+    var quietResult = Wait(async () =>
+    {
+        using var helper = await SpeechProcess.Start(ModelFile.Speech.Path(localModels), false, "auto", CancellationToken.None);
+        return await helper.Recognise(new float[16000 * 2], CancellationToken.None);
+    });
+    Check(quietResult.Parts.All(p => p.Length < 40), "the speech helper loads Whisper and answers a phrase");
+}
+
+if (ModelFile.Translation.On(localModels))
+{
+    using var translator = new LocalTranslator(ModelFile.Translation.Path(localModels));
+    // The toolkit translates off the window's thread; here too, while the test window keeps running.
+    var translating = Task.Run(() => translator.Translate("적 오른쪽으로 온다 다 같이 집중 공격", "English", CancellationToken.None));
+    while (!translating.IsCompleted)
+    {
+        Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(50);
+    }
+
+    string? local = translating.Result;
+    Check(local is not null && local.Contains("right", StringComparison.OrdinalIgnoreCase) && !local.Contains("<"), "translating on this PC: " + local);
+}
+var subtitleLook = new SubtitleSettings();
+var subtitleWindow = new SubtitleWindow(subtitleLook, () => "Listening to vesktop", (_, _) => { });
+subtitleWindow.Show();
+subtitleWindow.Add(new("적 오른쪽으로 온다 다 같이 집중 공격", "ko", "Enemy coming from the right, everyone focus fire", DateTimeOffset.UtcNow));
+subtitleWindow.Add(new("힐러 뒤로 빠져", "ko", "Healers, fall back", DateTimeOffset.UtcNow));
+Dispatcher.UIThread.RunJobs();
+Check(Text(subtitleWindow).Contains("Healers, fall back") && Text(subtitleWindow).Contains("힐러 뒤로 빠져"), "subtitles show the translation over what was said");
+Save(subtitleWindow, "subtitles.png");
+subtitleWindow.Add(new("왼쪽 막아", "ko", null, DateTimeOffset.UtcNow, Id: 7, Pending: true));
+Check(Text(subtitleWindow).Contains("왼쪽 막아 …"), "what was said shows before its translation arrives");
+subtitleWindow.Add(new("왼쪽 막아", "ko", "Block the left", DateTimeOffset.UtcNow, Id: 7));
+Check(Text(subtitleWindow).Contains("Block the left") && !Text(subtitleWindow).Contains("왼쪽 막아 …"), "the translation takes the place of its line");
+subtitleWindow.Close();
+var subtitlePanel = new Window { Width = 620, Height = 1100, Content = new SubtitleSettingsPanel(subtitleLook, () => null, () => { }, () => { }, () => { }) };
+subtitlePanel.Show();
+Dispatcher.UIThread.RunJobs();
+Check(Text(subtitlePanel).Contains("All sound") && Text(subtitlePanel).Contains("Translate with") && Text(subtitlePanel).Contains("Only the recognised text goes to Google") && Text(subtitlePanel).Contains("Subtitles in"), "the subtitles page says what goes to Google");
+Save(subtitlePanel, "subtitle-settings.png");
+var logFolder = Path.Combine(output, "subtitle-log");
+if (Directory.Exists(logFolder))
+    Directory.Delete(logFolder, true);
+var subtitleLog = new SubtitleLog(logFolder);
+var heardAt = new DateTimeOffset(DateTime.Today.AddHours(21).AddMinutes(4).AddSeconds(12));
+subtitleLog.Note("Listening to vesktop", heardAt);
+subtitleLog.Add(new SubtitleLine("적 오른쪽으로 온다 다 같이 집중 공격", "ko", "Enemy coming from the right, everyone focus fire", heardAt.AddSeconds(3)));
+subtitleLog.Add(new SubtitleLine("Healers back", "en", null, heardAt.AddSeconds(9)));
+subtitleLog.Note("Restarting speech recognition (the graphics card ran out of memory)…", heardAt.AddSeconds(20));
+string todayLog = subtitleLog.Read(DateTime.Today);
+Check(todayLog == "21:04:12  · Listening to vesktop\n21:04:15  [ko] 적 오른쪽으로 온다 다 같이 집중 공격\n          → Enemy coming from the right, everyone focus fire\n21:04:21  [en] Healers back\n21:04:32  · Restarting speech recognition (the graphics card ran out of memory)…\n",
+    "the subtitle log keeps each line with its time and translation, and what happened: " + todayLog);
+File.WriteAllText(subtitleLog.PathOf(DateTime.Today.AddDays(-40)), "old\n");
+File.WriteAllText(subtitleLog.PathOf(DateTime.Today.AddDays(-3)), "recent\n");
+subtitleLog.Prune(30, DateTime.Today);
+Check(subtitleLog.Days().SequenceEqual(new[] { DateTime.Today, DateTime.Today.AddDays(-3) }), "days past the ones kept are deleted");
+var subtitleLogPage = new Window { Width = 620, Height = 700, Content = new SubtitleLogPanel(subtitleLog, subtitleLook, () => { }) };
+subtitleLogPage.Show();
+Dispatcher.UIThread.RunJobs();
+Check(subtitleLogPage.GetVisualDescendants().OfType<TextBox>().Any(t => t.Text?.Contains("Enemy coming from the right") == true), "the log page shows today's lines");
+Save(subtitleLogPage, "subtitle-log.png");
+subtitleLogPage.Close();
+subtitlePanel.Close();
 hub.OpenPing();
 var pingWindow = new PingWindow(state, null, null, (_, _) => { });
 pingWindow.Show();
@@ -173,7 +323,8 @@ var itemNow = DateTimeOffset.UtcNow;
 foreach (var (slot, at) in new[]
 {
     (new BagSlot(610_660_027, 2, BagChange.New, 305_336), 0), (new BagSlot(610_610_014, 1, BagChange.New, 1_005_925), 20), (new BagSlot(115_060_023, 1, BagChange.New, 1_156_485), 40),
-    (new BagSlot(930_100_031, 412_615, BagChange.Changed, 1_161_768), 50), (new BagSlot(930_100_031, 413_291, BagChange.Changed, 1_161_768), 51)
+    (new BagSlot(930_100_031, 412_615, BagChange.Changed, 1_161_768), 50), (new BagSlot(930_100_031, 413_291, BagChange.Changed, 1_161_768), 51),
+    (new BagSlot(419_430_400, 4_294_967_296, BagChange.New, 1_200_000), 52)
 })
     state.Meter.Items.Saw(slot, itemNow.AddSeconds(at));
 var itemLook = new ItemLogLook();
@@ -181,6 +332,7 @@ var itemWindow = new ItemLogWindow(state, itemLook, () => { }, null, null, (_, _
 itemWindow.Show();
 Dispatcher.UIThread.RunJobs();
 Check(itemWindow.Title == KdeWindowRules.ItemLogTitle && Text(itemWindow).Contains("Ruby Gemstone") && Text(itemWindow).Contains("Fine Odyle") && Text(itemWindow).Contains("+676"), "the item log names what was obtained");
+Check(!Text(itemWindow).Contains("Item 419430400") && ItemLogWindow.Listed(state.Meter.Items.Items, itemLook).All(p => ItemTable.Known(p.Item.Item)), "the item log leaves out numbers the item list doesn't know");
 Save(itemWindow, "item-log.png");
 itemLook.HiddenTypes.Add("Currency");
 itemLook.HiddenGrades.Add("Rare");
@@ -767,6 +919,44 @@ using (var island = SkiaSharp.SKBitmap.Decode(Path.Combine(AppContext.BaseDirect
     Check(Get($"/dots?k={secret}&layer=cubes").Body.StartsWith('['), "the phone gets a tool's dots");
     Check(Get($"/tile?k={secret}&region=..&c=0&r=0").Status == 404 && Get($"/tile?k={secret}&region=verteron&c=../../x&r=0").Status == 404, "a tile request can't leave the maps folder");
     Check(Get($"/do?k={secret}&a=nothing", System.Net.Http.HttpMethod.Post).Status == 400, "the phone can only ask for known actions");
+    var pressed = new List<string>();
+    board.Toolkit = () => new { status = "Connected", tools = new[] { new { key = "ping", on = false } } };
+    board.Command = (what, tool) =>
+    {
+        pressed.Add(what + ":" + tool);
+        return tool == "ping";
+    };
+    Check(Get($"/state?k={secret}").Body.Contains("\"toolkit\"") && Get($"/state?k={secret}").Body.Contains("\"ping\""), "the phone gets the toolkit's tools");
+    Check(Get($"/do?k={secret}&a=toggle&tool=ping", System.Net.Http.HttpMethod.Post).Status == 200 && Get($"/do?k={secret}&a=toggle&tool=game", System.Net.Http.HttpMethod.Post).Status == 400
+        && pressed.SequenceEqual(new[] { "toggle:ping", "toggle:game" }), "the phone switches only the toolkit's own tools");
+    var hello = Get("/hello");
+    Check(hello.Status == 200 && hello.Body.Contains("arno-a2-toolkit") && !hello.Body.Contains(secret), "the phone app can find the toolkit without the key, and gets no key from it");
+    Action<bool, bool>? answerPair = null;
+    string? asker = null;
+    board.PairAsked = (device, _, answer) => (asker, answerPair) = (device, answer);
+    string Id(string body) => System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("id").GetString()!;
+    string firstAsk = Id(Get("/pair?device=Pixel%209", System.Net.Http.HttpMethod.Post).Body);
+    Dispatcher.UIThread.RunJobs();
+    Check(asker == "Pixel 9" && Get($"/pair?id={firstAsk}").Status == 202 && Get("/pair?device=Other", System.Net.Http.HttpMethod.Post).Status == 409, "a phone asking to connect waits for the PC, one at a time");
+    answerPair!(false, true);
+    Check(Get($"/pair?id={firstAsk}").Status == 403, "Deny keeps the key from the phone");
+    string secondAsk = Id(Get("/pair?device=Pixel%209&phone=abc-123", System.Net.Http.HttpMethod.Post).Body);
+    Dispatcher.UIThread.RunJobs();
+    Check(Get("/pair?id=guess").Status == 404, "a wrong request id gets nothing");
+    answerPair!(true, true);
+    var given = Get($"/pair?id={secondAsk}");
+    Check(given.Status == 200 && given.Body.Contains(secret) && Get($"/pair?id={secondAsk}").Status == 404, "Allow gives the key once");
+    var again = Get("/pair?device=Pixel%209&phone=abc-123", System.Net.Http.HttpMethod.Post);
+    Check(board.Phones.SequenceEqual(new[] { "abc-123" }) && again.Body.Contains(secret), "a remembered phone connects without asking");
+    board.ForgetPhones();
+    Check(!Get("/pair?device=Pixel%209&phone=abc-123", System.Net.Http.HttpMethod.Post).Body.Contains(secret), "a forgotten phone has to ask again");
+    Dispatcher.UIThread.RunJobs();
+    answerPair!(false, false);
+    var pairWindow = new PairWindow("Pixel 9", TimeSpan.FromMinutes(1), (_, _) => { });
+    pairWindow.Show();
+    Check(Text(pairWindow).Contains("Pixel 9 found the toolkit") && Text(pairWindow).Contains("Allow") && Text(pairWindow).Contains("Remember this phone"), "the PC asks before a phone connects, and can remember it");
+    Save(pairWindow, "phone-pair.png");
+    pairWindow.Close();
     Check(board.Code() != null, "the link becomes a QR code");
     Check(PhoneServer.Network(System.Net.IPAddress.Parse("192.168.1.74"), 24) == "192.168.1.0/24" && PhoneServer.Network(System.Net.IPAddress.Parse("10.20.135.7"), 20) == "10.20.128.0/20", "the home network is worked out from the address");
     Check(string.Join(" ", LinuxFirewall.Ufw("192.168.1.0/24", 8766)) == "/usr/bin/ufw allow from 192.168.1.0/24 to any port 8766 proto tcp", "ufw opens the port to the home network only");
@@ -833,4 +1023,43 @@ Check(Math.Abs(centreX - 0.5) < 1e-9 && Math.Abs(centreY - 0.5) < 1e-9, "Abyss m
 }
 
 Console.WriteLine($"{checks} app checks passed; screenshots in {output}");
+return 0;
+
+static async Task<bool> Throws<T>(Func<Task> work) where T : Exception
+{
+    try
+    {
+        await work();
+        return false;
+    }
+    catch (T)
+    {
+        return true;
+    }
+}
+
+sealed class FakeHttp(string body, System.Net.HttpStatusCode code = System.Net.HttpStatusCode.OK) : HttpMessageHandler
+{
+    public string Sent { get; private set; } = "";
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+    {
+        Sent = request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancel);
+        return new HttpResponseMessage(code) { Content = new StringContent(body) };
+    }
+}
+
+sealed class ScriptedHttp(params (int Code, string Body)[] answers) : HttpMessageHandler
+{
+    int next;
+    public List<(string Url, string? Auth, string? Key, string Body)> Sent { get; } = new();
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+    {
+        Sent.Add((request.RequestUri!.ToString(), request.Headers.Authorization?.ToString(), request.Headers.TryGetValues("x-goog-api-key", out var k) ? k.First() : null,
+            request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancel)));
+        var (code, body) = answers[Math.Min(next++, answers.Length - 1)];
+        return new HttpResponseMessage((System.Net.HttpStatusCode)code) { Content = new StringContent(body) };
+    }
+}
 

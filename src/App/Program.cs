@@ -15,6 +15,9 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // Started again by the toolkit to run Whisper on its own: see SpeechProcess.
+        if (args.Length > 0 && args[0] == SpeechProcess.Flag)
+            return SpeechProcess.Run(args);
         SelfUpdate.Finish(args);
         // One toolkit per user: a second start just exits.
         string lockPath = Path.Combine(Path.GetDirectoryName(ArnoA2.Protocol.CaptureChannel.DefaultPath())!, "app.lock");

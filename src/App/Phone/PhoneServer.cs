@@ -16,6 +16,8 @@ public sealed record PhoneReply(int Status, string Type, byte[] Body, bool Keep 
 /// A very small web server for phones on the same network: one request per connection, and
 /// nothing is answered without the private key from the link. The link is sent unencrypted, so
 /// it keeps out other devices that don't have it, not someone reading the network's traffic.
+/// Two paths answer without it, through <c>keyless</c>: /hello, so the phone app can find the PC,
+/// and /pair, where it asks for the key and waits for a click on the PC.
 /// </summary>
 public sealed class PhoneServer : IDisposable
 {
@@ -24,14 +26,18 @@ public sealed class PhoneServer : IDisposable
     readonly TcpListener listener;
     readonly byte[] key;
     readonly Func<string, string, IReadOnlyDictionary<string, string>, Task<PhoneReply>> answer;
+    readonly Func<string, string, IReadOnlyDictionary<string, string>, PhoneReply>? keyless;
     readonly CancellationTokenSource stop = new();
     readonly SemaphoreSlim open = new(MaxOpen);
 
     /// <param name="answer">Takes the method, the path and the query.</param>
-    public PhoneServer(string key, Func<string, string, IReadOnlyDictionary<string, string>, Task<PhoneReply>> answer, int port = DefaultPort)
+    /// <param name="keyless">Answers /hello and /pair, which need no key.</param>
+    public PhoneServer(string key, Func<string, string, IReadOnlyDictionary<string, string>, Task<PhoneReply>> answer, int port = DefaultPort,
+        Func<string, string, IReadOnlyDictionary<string, string>, PhoneReply>? keyless = null)
     {
         this.key = Encoding.UTF8.GetBytes(key);
         this.answer = answer;
+        this.keyless = keyless;
         listener = new TcpListener(IPAddress.Any, port);
     }
 
@@ -144,6 +150,8 @@ public sealed class PhoneServer : IDisposable
         int mark = target.IndexOf('?');
         string path = mark < 0 ? target : target[..mark];
         var query = Query(mark < 0 ? "" : target[(mark + 1)..]);
+        if (keyless != null && path is "/hello" or "/pair")
+            return keyless(method, path, query);
         if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(query.GetValueOrDefault("k", "")), key))
             return PhoneReply.Text(403, "This link is out of date. Scan the code in the toolkit again.");
         if (method is not ("GET" or "POST"))
@@ -173,7 +181,7 @@ public sealed class PhoneServer : IDisposable
 
     static async Task Write(NetworkStream stream, PhoneReply reply, CancellationToken token)
     {
-        string reason = reply.Status switch { 200 => "OK", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed", _ => "Internal Server Error" };
+        string reason = reply.Status switch { 200 => "OK", 202 => "Accepted", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed", 409 => "Conflict", _ => "Internal Server Error" };
         string head = $"HTTP/1.1 {reply.Status} {reason}\r\nContent-Type: {reply.Type}\r\nContent-Length: {reply.Body.Length}\r\nCache-Control: {(reply.Keep ? "private, max-age=86400" : "no-store")}\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head), token);
         await stream.WriteAsync(reply.Body, token);

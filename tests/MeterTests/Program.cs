@@ -84,6 +84,11 @@ var t0 = DateTimeOffset.Parse("2026-10-24T12:00:00Z");
     var hinted = new Engine(store: null, new Settings());
     hinted.Data(1, Enumerable.Range(0, 12).SelectMany(_ => Frame(0x00, 0x8D, Cat(Var(9000), new byte[4]))).ToArray(), t0);
     Check(hinted.LocalEntity == 9000 && hinted.Assumed, "player recognised mid-session from self hints");
+    var boss = new Engine(store: null, new Settings());
+    var bossHp = Enumerable.Range(0, 40).SelectMany(i => Frame(0x00, 0x8D, Cat(Var(30895), new byte[] { 2, 1, 0 }, BitConverter.GetBytes(90_000L - i)))).ToArray();
+    var ownMana = Enumerable.Range(0, 12).SelectMany(i => Frame(0x00, 0x8D, Cat(Var(1848), new byte[] { 1, 1, 1 }, BitConverter.GetBytes(3_000 + i)))).ToArray();
+    boss.Data(1, bossHp.Concat(ownMana).ToArray(), t0);
+    Check(boss.LocalEntity == 1848 && boss.Own() is { Mana: 3_011 }, "a boss's HP updates don't make it you");
     hinted.Closed(1, t0);
     Check(hinted.Connection == Connection.Waiting && hinted.LocalEntity == null, "a closed game connection forgets the character");
 

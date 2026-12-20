@@ -24,15 +24,39 @@ shortcut to its settings. Item names come from
 [aion2data.com](https://aion2data.com). **Event
 Alerts** in the side menu warns you a few minutes before the Shugo Festival, the Dimensional
 Invasion (an Air Raid or one of its two other kinds, picked at random by the game) and the
-Spacetime Rift, each switched on separately. Its times come from the published schedule, so after
-maintenance the game's own Event menu is the one to trust.
+Spacetime Rift, each switched on separately. Rifts open at different hours on different servers, so
+you pick the times yours use. Its times come from the published schedule, so after maintenance the
+game's own Event menu is the one to trust. It can also remind you on the hour when the Black Cloud
+Merchant's stock changes.
+
+**Gear Sets** in the side menu tells you which gear set to switch to: your PvP set when you enter the
+Abyss or switch to PvP mode, your PvE set when you enter an expedition or switch back to PvE mode. You
+pick the key for each set (Home and Page Up to start with), and which set each place calls for.
+Expeditions are recognised by their zone number; only Krao Cave has been seen so far. **Press the key
+for me** also presses that key in the game, only while the game window is in front. That is a software
+macro, which the game's rules may not allow, so it is off unless you turn it on.
+
+**Live Subtitles** listens to your voice chat app (Vesktop or Discord), or to all sound your PC
+plays, and shows what's said as
+subtitles in an overlay, translated into the language you pick. Speech is recognised on your PC by
+[Whisper](https://github.com/ggml-org/whisper.cpp) (large-v3 turbo, a one-time download of about 550 MB),
+on the graphics card through Vulkan or on the processor. Translation uses a language model on
+[Groq](https://console.groq.com) or Google's [Gemini](https://aistudio.google.com), both with a free
+API key that needs no card (free plans limit lines per minute and per day; only the recognised
+text is sent, never the sound); the Google Cloud
+Translation API, with a key from the Google Cloud console (it needs a card on the account); or [Qwen3 4B](https://huggingface.co/Qwen/Qwen3-4B-GGUF) on your PC's
+processor (a one-time download of 2.5 GB, a couple of seconds a line, best with the bigger
+languages), so nothing leaves your PC. Without translation, lines show as spoken. A log keeps each
+line with its time and translation, and what happened along the way, as a text file a day on your PC
+(30 days by default; Live Subtitles → Log). Listening to an app
+works on Linux only for now.
 
 **HP and Mana** adds wide HP, mana and stamina bars you can drag
 anywhere, with a pale strip that shows how much a hit took and a blue part for a shield on you
 (such as a Templar's Nezekan's Shield), with what it has left. The game sends each value only when it
-changes, so a bar is blank until its first change. They dim when you've done nothing for a moment;
+changes, so a bar shows full, without numbers, until its first change. They dim when you've done nothing for a moment;
 their page in the main window sets size, colours and text. On KDE, System Settings → Shortcuts can give **Show or
-hide HP bars** a key. With **Hide in game menus** on (Settings), every overlay but alerts
+hide HP bars** a key. With **Hide in game menus** on (Settings), every overlay but alerts and subtitles
 steps aside while a game menu is open, seen from the close X or back arrow in the game's top-right
 corner, and lets clicks through to the game while hidden. With **Only while in game** on, overlays
 wait until the toolkit sees your character. Both were tested on Linux only so far.
@@ -43,9 +67,10 @@ Windows version is built from the same code and has been tested on a Windows PC.
 ## Phone map
 
 Open **Phone Map** in the side menu, turn it on and scan the code with a phone on the same
-Wi-Fi. The phone shows the live map in its browser, with nothing to install, and can switch
-tools, pick spots, mark cube spots as checked and keep its screen on. It controls only the
-toolkit, never the game.
+Wi-Fi. The phone shows the live map in its browser, with nothing to install: the map on top and
+the controls below, or side by side when you turn the phone. It shows whether the game is connected,
+picks spots, marks cube spots as checked, keeps its screen on, and switches the toolkit's overlays on
+and off, with New session and Clear log. It controls only the toolkit, never the game.
 
 It's off by default. The link is private but not encrypted, so use it on your home network
 rather than public Wi-Fi. If a firewall blocks the phone, the **Allow phones through the
@@ -54,7 +79,8 @@ prompt.
 
 ## Account risk
 
-Nothing is sent to the game and game memory is not touched: the toolkit reads the game's
+Nothing is sent to the game and game memory is not touched (unless you turn on Gear Sets'
+**Press the key for me**, which presses keys in the game): the toolkit reads the game's
 incoming network traffic and the pixels of the in-game minimap. For the ping it also spots the game's
 outgoing ping requests by their size, without reading what's in them. Even so, using third-party
 tools can put your account at risk, and no publisher has approved this one. Read

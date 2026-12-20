@@ -90,7 +90,9 @@ public sealed record SkillHits(IReadOnlyList<SkillHit> Hits) : Message;
 /// <summary>Frames that, in captures, almost only ever name the player's own entity
 /// (stat updates and a few others). Used to recognise the player mid-session. A stat update
 /// (00:8D) also carries the HP, mana, stamina or maximum it changed to.</summary>
-public sealed record SelfHint(int Entity, long? Hp = null, int? Mana = null, int? Stamina = null, long? MaxHp = null, int? MaxMana = null) : Message;
+/// <summary>Your own stats, or, when <paramref name="Anyone"/>, an HP-only update the game
+/// also sends for monsters and bosses, which doesn't tell who you are.</summary>
+public sealed record SelfHint(int Entity, long? Hp = null, int? Mana = null, int? Stamina = null, long? MaxHp = null, int? MaxMana = null, bool Anyone = false) : Message;
 
 /// <summary>91:56 — Black Cloud Merchant stock for one tab.</summary>
 public sealed record MerchantStock(int Tab, DateTimeOffset RefreshUtc, IReadOnlyList<MerchantOffer> Offers) : Message;
@@ -99,6 +101,9 @@ public sealed record MerchantOffer(int Offer, int Item, long Price);
 
 /// <summary>93:56 — the merchant window's stock was invalidated.</summary>
 public sealed record MerchantCleared : Message;
+
+/// <summary>A character switched between PvE and PvP mode.</summary>
+public sealed record CombatMode(int Entity, bool Pvp) : Message;
 
 public static class MessageDecoder
 {
@@ -138,6 +143,7 @@ public static class MessageDecoder
             (0x44, 0x37) or (0x4A, 0x36) => Hint(body),
             (0x91, 0x56) => Merchant(body, now),
             (0x93, 0x56) => new MerchantCleared(),
+            (0x54, 0x36) => Mode(body),
             _ => null
         };
     }
@@ -638,7 +644,8 @@ public static class MessageDecoder
     // is one group of u32 values, kind 2 one of u64 values and kind 3 a u32 group then a u64
     // group. In the u32 group stat 1 is mana, 3 stamina and 8 the mana maximum; in the u64
     // group stat 0 is HP and 7 its maximum. The others aren't known yet. A record that doesn't
-    // add up keeps only the entity.
+    // add up keeps only the entity. Since the November 2026 update kind 2 also comes for
+    // monsters and bosses, with their HP, so it no longer names you.
     static Message? Stats(ReadOnlySpan<byte> body)
     {
         var r = new Reader(body);
@@ -647,7 +654,7 @@ public static class MessageDecoder
         var hint = new SelfHint(entity);
         if (!r.Byte(out byte kind) || kind is < 1 or > 3)
             return hint;
-        var read = hint;
+        var read = hint = hint with { Anyone = kind == 2 };
         bool whole = (kind == 2 || Group(ref r, wide: false, ref read)) && (kind == 1 || Group(ref r, wide: true, ref read)) && r.Remaining == 0;
         return whole ? read : hint;
     }
@@ -679,6 +686,14 @@ public static class MessageDecoder
         return true;
     }
 
+    // entity:varint mode:u8 (1 PvP, 0 PvE, both seen live on 2026-11-21). It comes as you
+    // switch, beside 53:36 with the time of the switch; a zone change doesn't send it again.
+    static Message? Mode(ReadOnlySpan<byte> body)
+    {
+        var r = new Reader(body);
+        return r.VarInt(out int entity) && entity is >= 1 and <= 10_000_000 && r.Byte(out byte mode) && mode <= 1 && r.Remaining == 0 ? new CombatMode(entity, mode == 1) : null;
+    }
+
     static Message? Hint(ReadOnlySpan<byte> body)
     {
         var r = new Reader(body);
@@ -686,10 +701,11 @@ public static class MessageDecoder
     }
 
     // tab:u8 count:u8(10) 10×34-byte offers (separator byte before offers 1, 5, 9)
-    // … markers at 36/173/310 … refresh:i64 ms @345, zero:i32 @353; 357 bytes total.
+    // … refresh:i64 ms @345, zero:i32 @353; 357 bytes total. The separators vary (0x55, 0x5d and 5
+    // have been seen), so only the offers are checked.
     static Message? Merchant(ReadOnlySpan<byte> body, DateTimeOffset now)
     {
-        if (body.Length != 357 || body[0] is not (101 or 104) || body[1] != 10 || body[36] != 0x55 || body[173] != 0x55 || body[310] != 5 || BitConverter.ToInt32(body[353..]) != 0)
+        if (body.Length != 357 || body[0] is not (101 or 104) || body[1] != 10 || BitConverter.ToInt32(body[353..]) != 0)
             return null;
         long refresh = BitConverter.ToInt64(body[345..]);
         if (refresh <= now.ToUnixTimeMilliseconds() || refresh > now.AddHours(2).ToUnixTimeMilliseconds())

@@ -84,7 +84,8 @@ public sealed class ItemLogWindow : Window
 
     /// <summary>The newest items that pass the filters, as many as the look allows.</summary>
     public static IReadOnlyList<(ObtainedItem Item, ItemInfo Info)> Listed(IEnumerable<ObtainedItem> items, ItemLogLook look) =>
-        items.Select(i => (i, ItemTable.Get(i.Item))).Where(p => look.Shows(p.Item2)).Take(look.Lines).ToArray();
+        // Only items the list knows: other numbers are slots that aren't items, with nonsense amounts.
+        items.Where(i => ItemTable.Known(i.Item)).Select(i => (i, ItemTable.Get(i.Item))).Where(p => look.Shows(p.Item2)).Take(look.Lines).ToArray();
 
     /// <summary>Redraws when something new came in or the look changed.</summary>
     public void Refresh(bool force = false)

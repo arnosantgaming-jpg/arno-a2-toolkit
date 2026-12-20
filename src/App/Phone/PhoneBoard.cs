@@ -30,6 +30,10 @@ public sealed class PhoneBoard
     CameraHeading? camera;
     long lastLook;
     bool following;
+    // A phone app asking for the key, waiting for Allow or Deny on the PC; one at a time.
+    static readonly TimeSpan PairWait = TimeSpan.FromSeconds(60);
+    readonly Lock pairLock = new();
+    (string Id, string Phone, bool? Allowed, DateTimeOffset At)? pairing;
 
     public PhoneBoard(MapHub hub, PetLayer pets, ResourceLayer nodes, CubeLayer cubes, string key, Action<string> saveKey)
     {
@@ -40,6 +44,17 @@ public sealed class PhoneBoard
         layers = new (string, string, MapLayer)[] { ("pets", "Pets", pets), ("nodes", "Resources", nodes), ("cubes", "Cubes", cubes) };
         watch.Tick += (_, _) => Watch();
     }
+
+    /// <summary>The toolkit's status and its tools, for the phone's controls; set by the main window.</summary>
+    public Func<object>? Toolkit { get; set; }
+    /// <summary>Switches a tool's overlay ("toggle") or runs its shortcut ("quick"); false for an unknown tool.</summary>
+    public Func<string, string, bool>? Command { get; set; }
+    /// <summary>A phone asks to connect: shows its name and calls back with Allow (true) or Deny,
+    /// or false when nobody answers in time, and whether to remember the phone; set by the main window.</summary>
+    public Action<string, TimeSpan, Action<bool, bool>>? PairAsked { get; set; }
+    /// <summary>The phone app's ids that connect without asking again; saved by the main window.</summary>
+    public List<string> Phones { get; set; } = new();
+    public Action? PhonesChanged { get; set; }
 
     public bool Running => server != null;
     public string? Problem { get; private set; }
@@ -53,7 +68,7 @@ public sealed class PhoneBoard
             return true;
         if (key.Length == 0)
             saveKey(key = PhoneServer.NewKey());
-        var starting = new PhoneServer(key, Answer, port);
+        var starting = new PhoneServer(key, Answer, port, Open);
         try
         {
             starting.Start();
@@ -84,8 +99,16 @@ public sealed class PhoneBoard
         bool running = Running;
         Stop();
         saveKey(key = PhoneServer.NewKey());
+        // A remembered phone would just fetch the new key, so it's forgotten too.
+        ForgetPhones();
         if (running)
             Start();
+    }
+
+    public void ForgetPhones()
+    {
+        Phones.Clear();
+        PhonesChanged?.Invoke();
     }
 
     /// <summary>The link as a QR code, null without one.</summary>
@@ -137,6 +160,65 @@ public sealed class PhoneBoard
                 return Tile(query);
             default:
                 return PhoneReply.Text(404, "Not found");
+        }
+    }
+
+    /// <summary>What answers without the key: /hello says this is the toolkit, so the phone app can
+    /// find the PC on the network, and /pair asks for the key, which is given only after Allow is
+    /// clicked on the PC. POST starts asking; GET with its id says whether the answer is in.</summary>
+    PhoneReply Open(string method, string path, IReadOnlyDictionary<string, string> query)
+    {
+        if (path == "/hello")
+            return Json(new { app = "arno-a2-toolkit", computer = Environment.MachineName });
+        var now = DateTimeOffset.UtcNow;
+        lock (pairLock)
+        {
+            if (pairing is { } old && now - old.At > PairWait + TimeSpan.FromSeconds(10))
+                pairing = null;
+            if (method == "POST")
+            {
+                if (pairing is { Allowed: null })
+                    return PhoneReply.Text(409, "Another phone is waiting for an answer on the PC.");
+                string device = new string(query.GetValueOrDefault("device", "").Where(c => !char.IsControl(c)).Take(40).ToArray()).Trim();
+                string phone = new string(query.GetValueOrDefault("phone", "").Where(c => char.IsAsciiLetterOrDigit(c) || c == '-').Take(64).ToArray());
+                // Phones is changed on the UI thread only; a stale read here at worst asks once more.
+                if (phone.Length > 0 && Phones.Contains(phone))
+                    return Json(new { key, port = Port });
+                string id = PhoneServer.NewKey();
+                pairing = (id, phone, null, now);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (PairAsked == null)
+                        Answered(id, false, false);
+                    else
+                        PairAsked(device.Length > 0 ? device : "A phone", PairWait, (allowed, remember) => Answered(id, allowed, remember));
+                });
+                return Json(new { id });
+            }
+
+            if (pairing is not { } asked || asked.Id != query.GetValueOrDefault("id"))
+                return PhoneReply.Text(404, "No such request.");
+            if (asked.Allowed == null)
+                return new PhoneReply(202, "application/json", JsonSerializer.SerializeToUtf8Bytes(new { waiting = true }));
+            pairing = null;
+            return asked.Allowed == true ? Json(new { key, port = Port }) : PhoneReply.Text(403, "Not allowed on the PC.");
+        }
+    }
+
+    void Answered(string id, bool allowed, bool remember)
+    {
+        string? phone = null;
+        lock (pairLock)
+            if (pairing is { } asked && asked.Id == id && asked.Allowed == null)
+            {
+                pairing = (asked.Id, asked.Phone, allowed, asked.At);
+                phone = asked.Phone;
+            }
+
+        if (allowed && remember && phone is { Length: > 0 } && !Phones.Contains(phone))
+        {
+            Phones.Add(phone);
+            PhonesChanged?.Invoke();
         }
     }
 
@@ -201,6 +283,7 @@ public sealed class PhoneBoard
             problem = hub.Error,
             alert = DateTimeOffset.UtcNow - alert.At < AlertShown ? new { id = alert.Id, text = alert.Text } : null,
             mobs,
+            toolkit = Toolkit?.Invoke(),
             layers = layers.Select(l => new
             {
                 id = l.Id,
@@ -240,6 +323,8 @@ public sealed class PhoneBoard
             case "forget":
                 cubes.ClearChecked();
                 break;
+            case "toggle" or "quick" when Command?.Invoke(query["a"], query.GetValueOrDefault("tool", "")) == true:
+                break;
             default:
                 return PhoneReply.Text(400, "Unknown action");
         }
@@ -255,7 +340,7 @@ public sealed class PhoneSettings : UserControl
     readonly Image code = new() { Width = 220, Height = 220, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left };
     readonly SelectableTextBlock link = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock status = Ui.Note("");
-    readonly Control newLink;
+    readonly Control newLink, forget;
     readonly Button firewall;
     readonly string? firewallName = Desktop.Firewall;
     string? firewallNote;
@@ -268,6 +353,11 @@ public sealed class PhoneSettings : UserControl
             phone.NewLink();
             Update();
         }, "The old link and any phone using it stop working");
+        forget = Ui.Button("Forget remembered phones", () =>
+        {
+            phone.ForgetPhones();
+            Update();
+        }, "They'll need Allow on the PC again to connect");
         firewall = Ui.Button("Allow phones through the firewall", AllowPhones, "Asks for your password, then opens this one port to your home network only");
         Content = new StackPanel
         {
@@ -283,8 +373,8 @@ public sealed class PhoneSettings : UserControl
                     remember(phone.Running);
                     Update();
                 }),
-                status, code, link, firewall, newLink,
-                Ui.Note("Scan the code with a phone on the same Wi-Fi. The phone shows your position and map, and can change the toolkit's targets. It can't touch the game. Anyone with the link on your network can do the same, and it isn't encrypted, so use this at home rather than on public Wi-Fi.")
+                status, code, link, firewall, newLink, forget,
+                Ui.Note("Scan the code with a phone on the same Wi-Fi, or open the A2 Toolkit phone app, which finds the PC by itself and asks here before it connects. The phone shows your position and map, and can change the toolkit's targets. It can't touch the game. Anyone with the link on your network can do the same, and it isn't encrypted, so use this at home rather than on public Wi-Fi.")
             }
         };
         Update();
@@ -296,6 +386,7 @@ public sealed class PhoneSettings : UserControl
         code.Source = phone.Code();
         code.IsVisible = link.IsVisible = url != null;
         newLink.IsVisible = phone.Running;
+        forget.IsVisible = phone.Phones.Count > 0;
         firewall.IsVisible = phone.Running && url != null && firewallName != null && !Desktop.FirewallAllows;
         link.Text = url;
         status.Text = phone.Problem ?? (!phone.Running ? "Off." : url == null ? "No network found." : firewallNote ?? (firewallName != null ? $"On. {firewallName} is running: if the phone can't open the page, allow it below." : "On."));

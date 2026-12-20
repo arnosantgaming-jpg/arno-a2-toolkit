@@ -13,6 +13,13 @@
     <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
     <PackageReference Include="QRCoder" Version="1.8.1" />
+    <!-- Live subtitles: whisper.cpp on the GPU through Vulkan, or on the processor. -->
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.9.1" />
+    <!-- Translating on this PC: llama.cpp on the processor. -->
+    <PackageReference Include="LLamaSharp" Version="0.30.0" />
+    <PackageReference Include="LLamaSharp.Backend.Cpu" Version="0.30.0" />
     <ProjectReference Include="../Modules/Pets/Tracker.csproj" />
     <ProjectReference Include="../Modules/Meter/Meter.csproj" />
   </ItemGroup>
@@ -29,6 +36,12 @@
     <Content Include="../../assets/maps/**/*.jpg" Link="maps/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../assets/hub/*.png" Link="hub/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Whisper.net brings its native libraries for every system; a build keeps only its own. -->
+  <Target Name="KeepOwnWhisperRuntimes" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(RuntimeIdentifier)' != ''">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\', '/').StartsWith('runtimes/')) and !$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\', '/').Contains('/$(RuntimeIdentifier)/'))" />
+    </ItemGroup>
+  </Target>
   <!-- tools/build.sh win-x64-portable: the capture program and notices, packed into the exe. -->
   <ItemGroup Condition="'$(PortableExtras)' != ''">
     <Content Include="$(PortableExtras)/**" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />

@@ -227,7 +227,8 @@ public sealed class Engine
 
                 break;
             case SelfHint hint:
-                Hint(hint.Entity);
+                if (!hint.Anyone)
+                    Hint(hint.Entity);
                 break;
             case MerchantStock stock:
                 Merchant.Stock(stock, now);

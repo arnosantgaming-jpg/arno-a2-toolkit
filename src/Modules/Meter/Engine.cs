@@ -285,7 +285,8 @@ public sealed class Engine
                     shields.Remove(effect);
                 break;
             case SelfHint hint:
-                Hint(hint.Entity);
+                if (!hint.Anyone)
+                    Hint(hint.Entity);
                 if (hint is not { Hp: null, Mana: null, Stamina: null, MaxHp: null, MaxMana: null })
                     Vital(hint);
                 break;
