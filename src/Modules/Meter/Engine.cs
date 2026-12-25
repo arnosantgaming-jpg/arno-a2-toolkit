@@ -23,7 +23,10 @@ public sealed class Engine
     readonly Dictionary<uint, FrameStream> streams = new();
     readonly Dictionary<int, int> hints = new();
     readonly Dictionary<int, string> names = new();
+    // A class from the login is certain; otherwise each player's hits vote, since a few
+    // skills (gear effects, theostones) turn up under every class.
     readonly Dictionary<int, PlayerClass> classes = new();
+    readonly Dictionary<int, Dictionary<PlayerClass, int>> classHits = new();
     readonly Dictionary<uint, string> connections = new();
     readonly Dictionary<int, int> owners = new();
     readonly Dictionary<int, int> npcs = new();
@@ -108,6 +111,7 @@ public sealed class Engine
         hints.Clear();
         names.Clear();
         classes.Clear();
+        classHits.Clear();
         owners.Clear();
         npcs.Clear();
         health.Clear();
@@ -120,13 +124,53 @@ public sealed class Engine
     }
 
     /// <summary>A tally's rows with each character's name and class, where known.</summary>
-    public IReadOnlyList<MeterRow> Rows(DamageMeter.Tally tally) =>
-        tally.Rows(LocalEntity).GroupBy(r => Player(r.Actor)).Select(rows =>
+    public IReadOnlyList<MeterRow> Rows(DamageMeter.Tally tally)
+    {
+        var owner = Owners(tally);
+        return tally.Rows(LocalEntity).GroupBy(r => owner[r.Actor])
+            // A fire wall, aura or spirit whose owner wasn't found isn't a player of its own.
+            .Where(rows => Known(rows.Key) || !Placed(tally, rows.Select(r => r.Actor)))
+            .Select(rows =>
+            {
+                int player = rows.Key;
+                var job = ClassOf(player) ?? rows.Select(r => ClassOf(r.Actor)).FirstOrDefault(c => c != null);
+                return new MeterRow(player, player == LocalEntity, rows.Sum(r => r.Damage), rows.Sum(r => r.Hits), rows.Max(r => r.Biggest), rows.Sum(r => r.Dps), rows.Sum(r => r.Share)) { Name = Named(player), Class = job, CombatPower = combatPower.TryGetValue(player, out long power) ? power : null };
+            }).OrderByDescending(r => r.Damage).ThenBy(r => r.Actor).ToArray();
+    }
+
+    bool Known(int entity) => entity == LocalEntity || names.ContainsKey(entity);
+
+    PlayerClass? ClassOf(int entity) => classes.TryGetValue(entity, out var own) ? own
+        : classHits.TryGetValue(entity, out var votes) && votes.Count > 0 ? votes.MaxBy(v => v.Value).Key : null;
+
+    // Base skills (level and specialisation dropped, ticks counted with their skill).
+    static IEnumerable<uint> BaseSkills(DamageMeter.Tally tally, int actor) => tally.Skills(actor).Keys.Select(s => (s & ~GameNames.DotTicks) / 10000).Distinct();
+
+    // Something placed or summoned uses a skill or two; a player uses more.
+    static bool Placed(DamageMeter.Tally tally, IEnumerable<int> actors) => actors.SelectMany(a => BaseSkills(tally, a)).Distinct().Count() <= 2;
+
+    /// <summary>Whose row each actor's damage goes on: its own, a summon's owner, or the one
+    /// player in the fight of the class whose skill a nameless fire wall or spirit used.</summary>
+    Dictionary<int, int> Owners(DamageMeter.Tally tally)
+    {
+        var actors = tally.Rows(LocalEntity).Select(r => r.Actor).ToArray();
+        var owner = actors.ToDictionary(a => a, Player);
+        var players = owner.Values.Where(Known).Distinct().ToArray();
+        foreach (int actor in actors.Where(a => !Known(owner[a]) && Placed(tally, new[] { a })))
         {
-            int player = rows.Key;
-            var job = classes.TryGetValue(player, out var own) ? own : rows.Select(r => classes.TryGetValue(r.Actor, out var used) ? used : (PlayerClass?)null).FirstOrDefault(c => c != null);
-            return new MeterRow(player, player == LocalEntity, rows.Sum(r => r.Damage), rows.Sum(r => r.Hits), rows.Max(r => r.Biggest), rows.Sum(r => r.Dps), rows.Sum(r => r.Share)) { Name = Named(player), Class = job, CombatPower = combatPower.TryGetValue(player, out long power) ? power : null };
-        }).OrderByDescending(r => r.Damage).ThenBy(r => r.Actor).ToArray();
+            var used = tally.Skills(actor).Keys.Select(s => SummonClass(s & ~GameNames.DotTicks)).OfType<PlayerClass>().Distinct().ToArray();
+            if (used.Length != 1)
+                continue;
+            var same = players.Where(p => ClassOf(p) == used[0]).Take(2).ToArray();
+            if (same.Length == 1)
+                owner[actor] = same[0];
+        }
+
+        return owner;
+    }
+
+    // Spirits' skills sit in the Spiritmaster's block outside its player ranges.
+    static PlayerClass? SummonClass(uint skill) => PlayerClasses.FromSkill(skill) ?? (skill / 1_000_000 == 16 ? PlayerClass.Spiritmaster : null);
 
     /// <summary>Called regularly to notice a fight has ended.</summary>
     public void Tick(DateTimeOffset now) => Damage.Tick(now, TimeSpan.FromSeconds(Settings.MeterQuietSeconds));
@@ -137,9 +181,10 @@ public sealed class Engine
     /// <summary>A tally as a finished fight: players, then each player's skills.</summary>
     public FightRecord Snapshot(DamageMeter.Tally tally, bool boss)
     {
+        var owners = Owners(tally);
         var players = Rows(tally).Select(row =>
         {
-            var members = tally.Rows(LocalEntity).Where(r => Player(r.Actor) == row.Actor).Select(r => r.Actor);
+            var members = owners.Where(o => o.Value == row.Actor).Select(o => o.Key);
             var skills = members.SelectMany(tally.Skills).GroupBy(s => GameNames.Skill(s.Key))
                 .Select(s => new FightSkill(s.Key, s.Sum(x => x.Value.Damage), s.Sum(x => x.Value.Hits), s.Sum(x => x.Value.Crits), s.Max(x => x.Value.Biggest)))
                 .OrderByDescending(s => s.Damage).ToArray();
@@ -259,7 +304,10 @@ public sealed class Engine
                         ActiveAt = clock;
                     Damage.Hit(hit.Actor, hit.Damage, clock, TimeSpan.FromSeconds(Settings.MeterQuietSeconds), hit.Target, hit.Skill, hit.Crit, IsBoss(hit.Target));
                     if (PlayerClasses.FromSkill(hit.Skill) is { } used)
-                        classes[hit.Actor] = used;
+                    {
+                        var votes = classHits.TryGetValue(hit.Actor, out var known) ? known : classHits[hit.Actor] = new();
+                        votes[used] = votes.GetValueOrDefault(used) + 1;
+                    }
                 }
 
                 break;
@@ -420,6 +468,7 @@ public sealed class Engine
         if (names.TryGetValue(entity, out string? known) && known != name)
         {
             classes.Remove(entity);
+            classHits.Remove(entity);
             combatPower.Remove(entity);
             powers.Remove(entity);
             skills.Remove(entity);

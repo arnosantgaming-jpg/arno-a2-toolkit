@@ -57,10 +57,22 @@ var t0 = DateTimeOffset.Parse("2026-10-24T12:00:00Z");
     var seen = new Engine(store: null, new Settings());
     byte[] Spawn(int entity, string who) { var n = Encoding.UTF8.GetBytes(who); return Frame(0x45, 0x36, Cat(Var(entity), I32(0), new byte[] { 7, (byte)n.Length }, n, new byte[9])); }
     byte[] Hit(int actor, uint skill) => Frame(0x04, 0x38, Cat(Var(777), Var(4), Var(0), Var(actor), BitConverter.GetBytes(skill), new byte[] { 5 }, Var(1), new byte[8], Var(15_000), Var(500), Var(1)));
-    seen.Data(1, Cat(Spawn(5151, "Other"), Hit(5151, 14_010_000), Hit(6000, 13_010_000), Hit(6001, 12_000_000)), t0);
+    seen.Data(1, Cat(Spawn(5151, "Other"), Hit(5151, 14_010_000), Hit(5151, 14_020_000), Hit(5151, 11_340_028), Hit(6000, 13_010_000), Hit(6000, 13_020_000), Hit(6000, 13_030_000), Hit(6001, 12_000_000)), t0);
     var named = seen.Rows(seen.Damage.Fight);
-    Check(named.Single(r => r.Actor == 5151) is { Name: "Other", Class: PlayerClass.Ranger }, "name from the spawn, class from the skill");
-    Check(named.Single(r => r.Actor == 6000) is { Name: null, Class: PlayerClass.Assassin } && named.Single(r => r.Actor == 6001) is { Name: null, Class: null }, "unknowns stay unknown");
+    Check(named.Single(r => r.Actor == 5151) is { Name: "Other", Class: PlayerClass.Ranger }, "name from the spawn, class from the skills, not from Predation");
+    Check(named.Single(r => r.Actor == 6000) is { Name: null, Class: PlayerClass.Assassin }, "a nameless player keeps a row with the class its skills show");
+    Check(named.All(r => r.Actor != 6001), "something nameless with a single skill is not listed");
+
+    // A class needs most of the hits: one stray skill from another class doesn't change it.
+    seen.Data(1, Cat(Hit(5151, 14_030_000), Hit(5151, 11_010_000)), t0);
+    Check(seen.Rows(seen.Damage.Fight).Single(r => r.Actor == 5151).Class == PlayerClass.Ranger, "one Gladiator skill doesn't make a Ranger a Gladiator");
+
+    // A nameless fire wall goes to the one Sorcerer in the fight.
+    var walls = new Engine(store: null, new Settings());
+    walls.Data(1, Cat(Spawn(7000, "Caster"), Hit(7000, 15_010_000), Hit(7000, 15_020_000), Hit(7000, 15_030_000), Hit(7500, 15_040_000), Hit(7500, 15_040_000)), t0);
+    Check(walls.Rows(walls.Damage.Fight) is [{ Actor: 7000, Name: "Caster", Class: PlayerClass.Sorcerer, Hits: 5 }], "a nameless fire wall's damage goes to its Sorcerer");
+    walls.Data(1, Cat(Spawn(7100, "Second"), Hit(7100, 15_010_000), Hit(7100, 15_020_000), Hit(7100, 15_030_000), Hit(7600, 15_040_000)), t0);
+    Check(walls.Rows(walls.Damage.Fight).All(r => r.Name != null), "with two Sorcerers, an unclaimed fire wall is left out rather than guessed");
     seen.Data(1, Spawn(5151, "Newcomer"), t0);
     Check(seen.Rows(seen.Damage.Fight).Single(r => r.Actor == 5151) is { Name: "Newcomer", Class: null }, "a reused id does not keep the old character's class");
     seen.Closed(1, t0);
@@ -193,8 +205,9 @@ var t0 = DateTimeOffset.Parse("2026-10-24T12:00:00Z");
         Check(restarted.Rows(restarted.Damage.Fight)[0].Name == "Other", "a restart on the same connection keeps the names");
         var other = new Engine(store, new Settings());
         other.Opened(1, "a:9 ⇄ b:2");
-        other.Data(1, hit, t0);
-        Check(other.Rows(other.Damage.Fight)[0].Name == null, "a new connection does not trust old ids");
+        byte[] More(uint skill) => Frame(0x04, 0x38, Cat(Var(777), Var(4), Var(0), Var(5151), BitConverter.GetBytes(skill), new byte[] { 5 }, Var(1), new byte[8], Var(15_000), Var(500), Var(1)));
+        other.Data(1, Cat(hit, More(14_020_000), More(14_030_000)), t0);
+        Check(other.Rows(other.Damage.Fight) is [{ Name: null }], "a new connection does not trust old ids");
         var nested = Path.Combine(root, "share", "arno-dps-meter");
         Directory.CreateDirectory(Path.Combine(root, "share", "pets"));
         File.WriteAllText(Path.Combine(root, "share", "pets", "data.json"), """{"ActiveProfile":"a","Profiles":[{"Id":"a","Characters":["Hero"]}]}""");
@@ -235,14 +248,14 @@ var t0 = DateTimeOffset.Parse("2026-10-24T12:00:00Z");
 
     var players = new Engine(null, new Settings());
     players.Opened(1);
-    players.Data(1, Cat(Hit(300, 14_010_000, 12_000), Hit(301, 14_010_000, 12_000), Hit(301, 14_020_000, 12_000)), t0);
-    Check(Damage(players, 300) == 500 && Damage(players, 301) == 1000, "two players with one power stay apart");
+    players.Data(1, Cat(Hit(300, 14_010_000, 12_000), Hit(300, 14_020_000, 12_000), Hit(300, 14_030_000, 12_000), Hit(301, 14_010_000, 12_000), Hit(301, 14_020_000, 12_000), Hit(301, 14_040_000, 12_000), Hit(301, 14_050_000, 12_000)), t0);
+    Check(Damage(players, 300) == 1500 && Damage(players, 301) == 2000, "two players with one power stay apart");
 
     var two = new Engine(null, new Settings());
     two.Opened(1);
     var rotation = Enumerable.Range(1, 3).Select(i => (uint)(16_000_000 + i * 10_000)).ToArray();
     two.Data(1, Cat(rotation.SelectMany(s => Cat(Hit(400, s, 12_000), Hit(401, s, 12_000))).ToArray(), Hit(42000, 16_100_000, 12_000)), t0);
-    Check(two.Rows(two.Damage.Fight).Count == 3, "a summon with two possible owners stays on its own row");
+    Check(two.Rows(two.Damage.Fight).Count == 2 && Damage(two, 400) == 1500 && Damage(two, 401) == 1500, "a summon with two possible owners joins neither, and isn't listed as a player");
 
     var assumed = new Engine(null, new Settings { Character = "Hero" });
     assumed.Opened(1);
@@ -256,7 +269,7 @@ var t0 = DateTimeOffset.Parse("2026-10-24T12:00:00Z");
 
     var mine = new Engine(null, new Settings { Character = "Hero" });
     mine.Opened(1);
-    mine.Data(1, Cat(Hit(900, 11_010_000, 12_000), Hit(901, 14_010_000, 12_000)), t0);
+    mine.Data(1, Cat(Hit(900, 11_010_000, 12_000), Hit(900, 11_020_000, 12_000), Hit(900, 11_030_000, 12_000), Hit(901, 14_010_000, 12_000)), t0);
     mine.Claim(900);
     Check(mine.Rows(mine.Damage.Fight).Single(r => r.Actor == 900) is { You: true, Name: "Hero" } && mine.Character == "Hero", "the row you mark takes your saved name");
     mine.Data(1, Player(901, "Friend"), t0);

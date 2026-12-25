@@ -119,10 +119,7 @@ public sealed class SpeechProcess : IDisposable
         }
 
         if (line == null)
-        {
-            process.WaitForExit(2000);
             throw new SpeechStopped(Why());
-        }
 
         try
         {
@@ -137,6 +134,17 @@ public sealed class SpeechProcess : IDisposable
     /// <summary>Why the helper went, from what it printed last.</summary>
     string Why()
     {
+        // Its last words may still be on their way: once it has exited, waiting again
+        // without a limit also waits for the rest of what it printed.
+        try
+        {
+            if (process.WaitForExit(2000))
+                process.WaitForExit();
+        }
+        catch (InvalidOperationException)
+        {
+        }
+
         string[] last;
         lock (said)
             last = said.ToArray();

@@ -59,9 +59,11 @@ static byte[] Cat(params byte[][] parts) => parts.SelectMany(p => p).ToArray();
 static byte[] Frame(byte op, byte family, byte[] body) => Cat(Var(body.Length + 6), new[] { op, family }, body);
 static byte[] Named(byte op, int entity, string name, byte[] rest) => Frame(op, 0x36, Cat(Var(entity), new byte[] { 0, 0, 0, 0, 7, (byte)name.Length }, System.Text.Encoding.UTF8.GetBytes(name), rest));
 static byte[] Struck(int actor, int target, uint skill, int damage) => Frame(0x04, 0x38, Cat(Var(target), Var(4), Var(0), Var(actor), BitConverter.GetBytes(skill), new byte[] { 5 }, Var(1), new byte[8], Var(15_000), Var(damage), Var(1)));
+// Players use several skills; one skill alone is a summon or a fire wall.
+static byte[] Three(int actor, uint skill, int damage) => Cat(Hit(actor, skill, damage / 3), Hit(actor, skill + 10_000, damage / 3), Hit(actor, skill + 20_000, damage - 2 * (damage / 3)));
 static byte[] Hit(int actor, uint skill, int damage) => Frame(0x04, 0x38, Cat(Var(777), Var(4), Var(0), Var(actor), BitConverter.GetBytes(skill), new byte[] { 5 }, Var(1), new byte[8], Var(15_000), Var(damage), Var(1)));
 Check(Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "classes"), "*.png").Length == 8, "class logos ship with the app");
-engine.Data(1, Cat(Named(0x33, 4242, "Arnaud", Cat(new byte[] { 0xD2, 0x04 }, BitConverter.GetBytes(7), new byte[20])), Named(0x45, 9001, "Lumiel", new byte[9]), Hit(9001, 17_010_000, 2_000), Hit(9002, 15_010_000, 1_000), Hit(9003, 12_000_000, 500), Hit(9004, 11_010_000, 450), Hit(9005, 13_010_000, 400), Hit(9006, 14_010_000, 350), Hit(9007, 16_010_000, 300), Hit(9008, 18_010_000, 250)), now);
+engine.Data(1, Cat(Named(0x33, 4242, "Arnaud", Cat(new byte[] { 0xD2, 0x04 }, BitConverter.GetBytes(7), new byte[20])), Named(0x45, 9001, "Lumiel", new byte[9]), Hit(9001, 17_010_000, 2_000), Three(9002, 15_010_000, 1_000), Three(9003, 30_000_000, 500), Three(9004, 11_010_000, 450), Three(9005, 13_010_000, 400), Three(9006, 14_010_000, 350), Three(9007, 16_010_000, 300), Three(9008, 18_010_000, 250)), now);
 meter.Refresh();
 Save(meter, "meter.png");
 Check(Text(meter).Contains("Arnaud") && Text(meter).Contains("Lumiel") && Text(meter).Contains("Player 9003") && Text(meter).Contains("00:00:06"), "meter shows names, numbers the unknown, and the fight's length");

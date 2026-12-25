@@ -40,6 +40,10 @@ public static class PlayerClasses
             return PlayerClass.Spiritmaster;
         if (skill is < 10_000_000 or >= 20_000_000)
             return null;
+        // Predation is a gear effect every class triggers, though its id is among a
+        // Gladiator's (Lifestealing Blade's levels).
+        if (skill == 11_340_028)
+            return null;
         uint prefix = skill / 1_000_000, sub = skill / 10_000 % 100;
         if (sub == 0)
             return prefix == 16 && skill / 100 % 100 is >= 11 and <= 13 ? PlayerClass.Spiritmaster : null;
