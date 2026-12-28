@@ -10,15 +10,16 @@ namespace ArnoA2.App.Dps;
 
 public static class Ui
 {
-    public static readonly Color Backdrop = Color.Parse("#080D16");
+    public static readonly Color Backdrop = Color.Parse("#06090D");
     public static readonly IBrush Window = new SolidColorBrush(Backdrop);
-    public static readonly IBrush Panel = Brush.Parse("#101A29");
-    public static readonly IBrush Line = Brush.Parse("#26364C");
-    public static readonly IBrush Accent = Brush.Parse("#FF5968");
-    public static readonly IBrush Title = Brush.Parse("#E8EEF7");
-    public static readonly IBrush Rate = Brush.Parse("#D6DFEA");
-    public static readonly IBrush Muted = Brush.Parse("#8A9BB0");
-    public static readonly IBrush Track = Brush.Parse("#1C2B40");
+    public static readonly IBrush Panel = Brush.Parse("#0C1319");
+    public static readonly IBrush Line = Brush.Parse("#1A2731");
+    public static readonly IBrush Accent = Brush.Parse("#FF6B7A");
+    public static readonly IBrush Title = Brush.Parse("#EAF1F5");
+    public static readonly IBrush Rate = Brush.Parse("#D3DEE6");
+    public static readonly IBrush Muted = Brush.Parse("#7A8B9A");
+    public static readonly IBrush Track = Brush.Parse("#16212A");
+    public static readonly IBrush Danger = Brush.Parse("#F87171");
     /// <summary>A row whose class is not known yet.</summary>
     public static readonly Color NoClass = Color.Parse("#6B7A8C");
 

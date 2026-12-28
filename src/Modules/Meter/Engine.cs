@@ -52,17 +52,41 @@ public sealed class Engine
 
     public DamageMeter Damage { get; } = new();
     public IReadOnlyList<FightRecord> History => store?.LoadFights() ?? [];
+
+    /// <summary>Deletes saved fights; what shows the history reloads.</summary>
+    public void Delete(IEnumerable<string> ids)
+    {
+        store?.Delete(ids);
+        FightsSaved++;
+    }
+
+    /// <summary>The newest fight saved, if any.</summary>
+    public FightRecord? LastFight => store?.LoadLatest();
+
+    /// <summary>Your class, from your login or your skills.</summary>
+    public PlayerClass? LocalClass => LocalEntity is int you ? ClassOf(you) : null;
     /// <summary>Fights saved since the start, so the history can tell it is out of date.</summary>
     public int FightsSaved { get; private set; }
     public Settings Settings { get; }
     public int? LocalEntity { get; private set; }
     public string? Character { get; private set; }
+
+    /// <summary>The server number from the last login, if one was seen.</summary>
+    public int? Server { get; private set; }
     /// <summary>The character was recognised from game traffic without seeing its login.</summary>
     public bool Assumed { get; private set; }
     public long Frames => streams.Values.Sum(s => s.Frames);
     public long Gaps { get; private set; }
 
     public Connection Connection => flow == null ? Connection.Waiting : LocalEntity == null ? Connection.Identifying : Connection.Live;
+
+    // When the game last showed the world: players, monsters, hits. Character select shows none.
+    DateTimeOffset? world;
+
+    /// <summary>In the world: your character is known, or the game showed the world in the last
+    /// two minutes. Started after logging in, the toolkit can't name you until you change zone,
+    /// but it can tell you're playing.</summary>
+    public bool InWorld => LocalEntity != null || flow != null && world is { } seen && clock - seen < TimeSpan.FromMinutes(2);
 
     /// <param name="connection">What identifies the game connection, if known.</param>
     public void Opened(uint id, string? connection = null)
@@ -105,6 +129,7 @@ public sealed class Engine
         Session.Forget();
         Items.Forget();
         LocalEntity = null;
+        world = null;
         Character = null;
         Assumed = false;
         claimed = false;
@@ -247,10 +272,13 @@ public sealed class Engine
             case CharacterIdentity identity:
                 // Another character's bag has other totals.
                 if (Character != null && Character != identity.Name)
+                {
                     Session.Forget();
                     Items.Forget();
-        Items.Forget();
+                }
+
                 (LocalEntity, Character, Assumed, claimed) = (identity.Entity, identity.Name, false, false);
+                Server = identity.Server;
                 hints.Clear();
                 namesDirty |= names.GetValueOrDefault(identity.Entity) != identity.Name;
                 names[identity.Entity] = identity.Name;
@@ -265,6 +293,7 @@ public sealed class Engine
                 Powered(identity.Entity, identity.Power);
                 break;
             case PlayerSeen player:
+                world = clock;
                 Named(player.Entity, player.Name);
                 Powered(player.Entity, player.Power);
                 break;
@@ -272,6 +301,7 @@ public sealed class Engine
                 Named(owner.Owner, owner.Name);
                 break;
             case NpcAppeared npc:
+                world = clock;
                 npcs[npc.Entity] = npc.Npc;
                 health.Remove(npc.Entity);
                 if (npc is { Hp: int hp, MaxHp: int max })
@@ -290,6 +320,7 @@ public sealed class Engine
                 owners[summon.Entity] = summon.Owner;
                 break;
             case SkillHits skill:
+                world = clock;
                 foreach (var hit in skill.Hits)
                 {
                     if (hit.Dot)

@@ -28,7 +28,8 @@ void Check(bool ok, string what)
         throw new Exception("FAILED: " + what);
 }
 
-string Text(Control c) => string.Join("\n", c.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
+// Capitalised labels keep their words in Tag.
+string Text(Control c) => string.Join("\n", c.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Tag is string words ? t.Text + "\n" + words : t.Text));
 void Save(Window w, string name)
 {
     for (int i = 0; i < 3; i++)
@@ -85,6 +86,41 @@ hub.Show();
 Save(hub, "hub.png");
 Check(Text(hub).Contains("DPS Meter") && Text(hub).Contains("Pet Tracker") && Text(hub).Contains("Hidden Cube Tracker") && !Text(hub).Contains("Coming soon"), "the main window lists the tools");
 Check(Text(hub).Contains("Server Ping") && Text(hub).Contains("Mini-map"), "the ping overlay and the mini-map have switches");
+Check(Text(hub).Contains("Today at a glance") && Text(hub).Contains("Next up") && Text(hub).Contains("No fight saved yet"), "the main window opens on Home, honest about what it hasn't seen");
+{
+    string fightsHome = Path.Combine(output, "home-fights");
+    if (Directory.Exists(fightsHome))
+        Directory.Delete(fightsHome, true);
+    var fightStore = new ArnoA2.Meter.Store(fightsHome);
+    ArnoA2.Meter.FightPlayer Fighter(int id, string name, PlayerClass job, double dps, double share, bool you = false) => new(id, name, job, you, (long)(dps * 120), 300, 90_000, dps, share, Array.Empty<ArnoA2.Meter.FightSkill>());
+    fightStore.Save(new ArnoA2.Meter.FightRecord("boss-test", DateTimeOffset.Now.AddMinutes(-3), 120, "Decaying Durvati", true, true, 30_000_000,
+        new[] { Fighter(1, "Arno", PlayerClass.Gladiator, 98_000, 0.39, true), Fighter(2, "aerind", PlayerClass.Ranger, 87_000, 0.35), Fighter(3, "s4i", PlayerClass.Assassin, 40_000, 0.16), Fighter(4, "silly", PlayerClass.Cleric, 25_000, 0.10) }));
+    var fightState = new AppState(store, fightStore, daemonPath: null);
+    var fightHub = new HubWindow(fightState, maps);
+    fightHub.Show();
+    for (int i = 0; i < 5; i++)
+        Dispatcher.UIThread.RunJobs();
+    Save(fightHub, "home.png");
+    Check(Text(fightHub).Contains("Decaying Durvati") && Text(fightHub).Contains("aerind") && Text(fightHub).Contains("killed"), "Home shows the last fight with its players");
+    fightHub.Close();
+
+    // The fight log: filters narrow it, and deleting takes fights away for good.
+    fightStore.Save(new ArnoA2.Meter.FightRecord("boss-try", DateTimeOffset.Now.AddMinutes(-30), 45, "Decaying Durvati", true, false, 9_000_000, new[] { Fighter(1, "Arno", PlayerClass.Gladiator, 70_000, 1, true) }));
+    fightStore.Save(new ArnoA2.Meter.FightRecord("boss-old", DateTimeOffset.Now.AddDays(-12), 200, "Broodkeeper Nayatman", true, true, 70_000_000, new[] { Fighter(1, "Arno", PlayerClass.Gladiator, 90_000, 1, true) }));
+    var history = new ArnoA2.App.Dps.HistoryPanel(fightState);
+    var historyHost = new Window { Width = 760, Height = 520, Content = history };
+    historyHost.Show();
+    Dispatcher.UIThread.RunJobs();
+    Check(Text(history).Contains("3 fights") && Text(history).Contains("Broodkeeper Nayatman"), "the fight log lists the bosses fought");
+    history.GetVisualDescendants().OfType<CheckBox>().First(c => c.Content as string == "Kills").IsChecked = true;
+    history.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is string[] d && d.Contains("Last 7 days")).SelectedIndex = 2;
+    Dispatcher.UIThread.RunJobs();
+    Save(historyHost, "fight-log-filters.png");
+    Check(Text(history).Contains("1 of 3 fights") && !Text(history).Contains("Broodkeeper Nayatman"), "kills and the last 7 days narrow the fight log");
+    fightState.Meter.Delete(new[] { "boss-try", "../hub" });
+    Check(!File.Exists(Path.Combine(fightsHome, "history", "boss-try.json")) && File.Exists(Path.Combine(fightsHome, "history", "boss-old.json")) && fightState.Meter.History.Count == 2, "deleting a fight removes only it, and an id can't reach outside the history");
+    historyHost.Close();
+}
 var cubeFile = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "../../../../../data/CubeSpots.json"))).RootElement;
 var firstRegion = cubeFile.EnumerateObject().First();
 var firstGroup = firstRegion.Value[0];
@@ -416,6 +452,14 @@ hub.ShowDrawer(HubWindow.EventsDrawer);
 Thread.Sleep(400);
 Save(hub, "hub-events-drawer.png");
 Check(Text(hub).Contains("Event Alerts") && Text(hub).Contains("Shugo Festival"), "the event alerts open in a drawer from the menu");
+foreach (var (key, file) in new[] { (HubWindow.GearDrawer, "hub-gear.png"), (HubWindow.SubtitlesPage, "hub-subtitles.png"), (HubWindow.SubtitleLogPage, "hub-subtitle-log.png") })
+{
+    hub.ShowDrawer(key);
+    Thread.Sleep(300);
+    Save(hub, file);
+}
+
+Check(Text(hub).Contains("Keep a log"), "the subtitles' log opens on its tab in the hub");
 hub.ShowDrawer(HubWindow.ResourceDrawer);
 Thread.Sleep(400);
 Save(hub, "hub-resource-drawer.png");
@@ -468,6 +512,33 @@ foreach (var (key, shows) in new[] { ("session", "Currencies"), ("itemlog", "Gra
     Thread.Sleep(300);
     Save(hub, $"hub-{key}-settings.png");
     Check(Text(hub).Contains(shows), $"the {key} overlay's settings open in the hub");
+}
+
+{
+    // Arrange overlays lines a dropped overlay up with the screen and its neighbours.
+    var screenArea = new PixelRect(0, 0, 1920, 1080);
+    var meterBox = new PixelRect(24, 140, 300, 200);
+    Check(OverlayArranger.Snap(new PixelRect(9, 352, 200, 100), new[] { meterBox }, screenArea, OverlayArranger.Reach) == new PixelPoint(0, 340), "an overlay dropped near the screen's edge and under another lines up with both");
+    Check(OverlayArranger.Snap(new PixelRect(331, 600, 200, 100), new[] { meterBox }, screenArea, OverlayArranger.Reach) == new PixelPoint(324, 600), "an overlay dropped beside another meets its edge");
+    Check(OverlayArranger.Snap(new PixelRect(700, 500, 200, 100), new[] { meterBox }, screenArea, OverlayArranger.Reach) == new PixelPoint(700, 500), "one dropped away from everything stays where it was put");
+    Check(OverlayArranger.Snap(new PixelRect(1800, 1050, 200, 100), Array.Empty<PixelRect>(), screenArea, OverlayArranger.Reach) == new PixelPoint(1720, 980), "an overlay can't be left partly off the screen");
+
+    hub.Arrange();
+    Check(hub.Arranging.On, "the main window starts arranging");
+    hub.Arrange();
+    Check(!hub.Arranging.On, "and ends it again");
+
+    var framed = new Window { Title = KdeWindowRules.SessionTitle, Width = 280, Height = 120, Content = new Border { Background = Avalonia.Media.Brushes.Black, Child = new TextBlock { Text = "Kinah +12,000", Foreground = Avalonia.Media.Brushes.White, Margin = new Thickness(16, 30) } } };
+    framed.Show();
+    var arranger = new OverlayArranger(() => new[] { framed });
+    arranger.Start();
+    for (int i = 0; i < 3; i++)
+        Dispatcher.UIThread.RunJobs();
+    Save(framed, "arrange-session.png");
+    Check(arranger is { On: true, Count: 1 }, "Arrange overlays outlines every open overlay");
+    arranger.Stop();
+    Check(arranger is { On: false, Count: 0 }, "Done ends arranging and takes the outlines away");
+    framed.Close();
 }
 
 hub.Close();
@@ -1022,6 +1093,64 @@ Check(Math.Abs(centreX - 0.5) < 1e-9 && Math.Abs(centreY - 0.5) < 1e-9, "Abyss m
     Check(BarsWindow.Dimensions("Small") == (280, 15) && BarsWindow.Dimensions("odd") == (380, 19), "bar sizes");
 }
 
+// My Character: the official site's search, sheet and the page, all from made-up answers.
+{
+    const string search = """{"list":[{"characterId":"AbC%3D","name":"<strong>Testa</strong>","pcId":8,"level":45,"serverId":2316,"serverName":"Kromede","region":"eu"},{"characterId":"XyZ%3D","name":"<strong>Testa</strong>","pcId":30,"level":40,"serverId":2301,"serverName":"Israphel","region":"eu"},{"characterId":"Q%3D","name":"<strong>Testa</strong>r","pcId":8,"level":45,"serverId":2302,"serverName":"Nezekan","region":"eu"}],"pagination":{"page":1,"size":100,"total":3,"endPage":1}}""";
+    const string info = """{"profile":{"characterName":"Testa","className":"Gladiator","pcId":8,"characterLevel":45,"combatPower":235235,"serverName":"Kromede","raceName":"Asmodians","titleName":"Winter Welcome"}, "stat":{"statList":[{"type":"STR","name":"Might","value":27,"statSecondList":["Attack increase +2.7%"]},{"type":"INT","name":"Intelligence","value":0,"statSecondList":null},{"type":"Time","name":"Time [Siel]","value":74,"statSecondList":["Combat Speed +7.4%","Double Resist +7.4%"]},{"type":"ItemLevel","name":"아이템레벨","value":3334,"statSecondList":null}]}, "daevanion":{"boardList":[{"name":"Nezekan","openNodeCount":57,"totalNodeCount":88},{"name":"Zikel","openNodeCount":12,"totalNodeCount":88}]},"title":{},"ranking":{"rankingList":null}}""";
+    const string equipment = """{"equipment":{"equipmentList":[{"slotPos":3,"slotPosName":"Torso","name":"Test Breastplate","enchantLevel":12,"exceedLevel":0,"grade":"Unique"},{"slotPos":1,"slotPosName":"MainHand","name":"Test Claymore","enchantLevel":15,"exceedLevel":4,"grade":"Unique"},{"slotPos":11,"slotPosName":"Earring2","name":"Test Earring","enchantLevel":15,"exceedLevel":2,"grade":"Epic"},{"slotPos":41,"slotPosName":"Arcana1","name":"Test Chalice","enchantLevel":3,"exceedLevel":0,"grade":"Unique"}],"skinList":[]}, "petwing":{"pet":{"name":"Test Pet","level":2},"wing":{"name":"Test Wings","enchantLevel":0,"grade":"Unique"},"wingSkin":{"name":null}},"skill":{"skillList":[]}}""";
+
+    var found = ArnoA2.App.Armory.ArmoryClient.ParseSearch(search, "eu");
+    Check(found.Count == 3 && found[0].Name == "Testa" && found[0].CharacterId == "AbC=" && found[0].Class == PlayerClass.Gladiator && found[1].Class == PlayerClass.Cleric && found[2].Name == "Testar",
+        "the site's search: the name without its highlight, the id as the site wants it back, the class");
+    var exact = found.Where(f => f.Name == "Testa").ToList();
+    Check(ArnoA2.App.Armory.ArmoryClient.Pick(exact, PlayerClass.Gladiator, null) == exact[0], "the only one of your class is you");
+    Check(ArnoA2.App.Armory.ArmoryClient.Pick(exact, null, 2301) == exact[1], "the one on your server is you");
+    Check(ArnoA2.App.Armory.ArmoryClient.Pick(exact, null, null) == null && ArnoA2.App.Armory.ArmoryClient.Pick(exact, PlayerClass.Ranger, null) == null, "otherwise it's for you to pick");
+
+    var sheet = ArnoA2.App.Armory.ArmoryClient.ParseSheet(info, equipment);
+    Check(sheet.Name == "Testa" && sheet.Class == PlayerClass.Gladiator && sheet.Power == 235235 && sheet.ItemLevel == 3334 && sheet.Stats.Count == 3 && sheet.Stats.All(s => s.Type != "ItemLevel")
+        && sheet.Stats[2].Effects.Count == 2 && sheet.Stats[1].Effects.Count == 0, "the sheet: stats with what they give, item level apart");
+    Check(sheet.Gear.Select(g => g.Slot).SequenceEqual(new[] { "MainHand", "Torso", "Earring2", "Arcana1" }) && sheet.Gear[0].Enchant == 15 && sheet.Gear[0].Exceed == 4
+        && sheet.Pet == "Test Pet" && sheet.PetLevel == 2 && sheet.Wing == "Test Wings" && sheet.Boards.Count == 2 && sheet.Boards[0].Open == 57, "the sheet: gear in slot order, pet, wings and boards");
+    Check(ArnoA2.App.Armory.ArmoryClient.SlotName("MainHand") == "Main hand" && ArnoA2.App.Armory.ArmoryClient.SlotName("Earring2") == "Earring" && ArnoA2.App.Armory.ArmoryClient.SlotName("Arcana6") == "Arcana", "slot names");
+
+    var site = new RoutedHttp(url => url.Contains("search/v2/character") ? (200, url.Contains("region=eu") ? search : """{"list":[]}""")
+        : url.Contains("/api/character/info") ? (200, info) : url.Contains("/api/character/equipment") ? (200, equipment) : (404, ""));
+    var client = new ArnoA2.App.Armory.ArmoryClient(site);
+    var all = await client.Find("Testa");
+    Check(all.Count == 2 && site.Urls.Count(u => u.Contains("search/v2")) == 4 && site.Urls.All(u => u.StartsWith("https://api-search.plaync.com/") || u.StartsWith("https://aion2.plaync.com/")),
+        "the search asks every region of the official site, and only it, and keeps exact names");
+    var loaded = await client.Load(all[0], DateTimeOffset.Now);
+    Check(site.Urls.Any(u => u.Contains("/api/character/info?") && u.Contains("characterId=AbC%3D") && u.Contains("serverId=2316") && u.Contains("region=eu")), "a lookup asks for that character on its server");
+    Check(await Throws<HttpRequestException>(() => new ArnoA2.App.Armory.ArmoryClient(new RoutedHttp(_ => (500, ""))).Find("Testa")), "the site being away is told, not hidden");
+
+    string hubFolder = Path.GetDirectoryName(store.Folder)!;
+    File.Delete(Path.Combine(hubFolder, "character.json"));
+    var fresh = HubSettings.Load(hubFolder);
+    fresh.MyCharacter = null;
+    fresh.Save(hubFolder);
+    var charHub = new HubWindow(state, maps) { Armory = client };
+    charHub.Show();
+    charHub.ShowDrawer(HubWindow.CharacterPage);
+    await charHub.LookUp("Testa");
+    for (int i = 0; i < 5; i++)
+        Dispatcher.UIThread.RunJobs();
+    Save(charHub, "character-pick.png");
+    Check(Text(charHub).Contains("Which one is you?") && Text(charHub).Contains("Kromede") && Text(charHub).Contains("Israphel"), "two of that name: it asks which is you");
+    await charHub.LookUp("Testa", all[0]);
+    for (int i = 0; i < 5; i++)
+        Dispatcher.UIThread.RunJobs();
+    charHub.Width = 1280;
+    charHub.Height = 1100;
+    Dispatcher.UIThread.RunJobs();
+    Save(charHub, "character.png");
+    string page = Text(charHub);
+    Check(page.Contains("235,235") && page.Contains("Test Claymore") && page.Contains("+15") && page.Contains("★4") && !page.Contains("Who are you?") && page.Contains("Might") && page.Contains("Combat Speed +7.4%")
+        && page.Contains("Test Pet") && page.Contains("57/88") && page.Contains("3,334") && !page.Contains("아이템"), "the page shows the profile, stats, gear, pet and boards");
+    Check(File.Exists(Path.Combine(Path.GetDirectoryName(store.Folder)!, "character.json")), "the lookup is kept for next time");
+    charHub.Close();
+}
+
 Console.WriteLine($"{checks} app checks passed; screenshots in {output}");
 return 0;
 
@@ -1063,3 +1192,16 @@ sealed class ScriptedHttp(params (int Code, string Body)[] answers) : HttpMessag
     }
 }
 
+
+sealed class RoutedHttp(Func<string, (int Code, string Body)> answer) : HttpMessageHandler
+{
+    public List<string> Urls { get; } = new();
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+    {
+        string url = request.RequestUri!.ToString();
+        Urls.Add(url);
+        var (code, body) = answer(url);
+        return Task.FromResult(new HttpResponseMessage((System.Net.HttpStatusCode)code) { Content = new StringContent(body) });
+    }
+}

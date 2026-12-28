@@ -182,6 +182,37 @@ public sealed class MenuWatch : IDisposable
         return MenuShown(rgb, w, h, height / 1080.0);
     }
 
+    /// <summary>For finding out why overlays hide: runs the check ten times, printing what it
+    /// found. Nothing is kept.</summary>
+    public static int Check()
+    {
+        using var capture = GameCapture.Open();
+        if (!capture.Available)
+        {
+            Console.WriteLine("The game window can't be read here.");
+            return 1;
+        }
+
+        for (int i = 0; i < 10; i++)
+        {
+            if (capture.Size == null && !capture.Find())
+                Console.WriteLine("No game window found.");
+            else
+            {
+                var (width, height) = capture.Size!.Value;
+                var (x, y, w, h) = Area(width, height);
+                var rgb = capture.Read(x, y, w, h);
+                double scale = height / 1080.0;
+                Console.WriteLine(rgb == null ? $"Game {width}x{height}: corner not readable"
+                    : $"Game {width}x{height}: close X {(HasClose(rgb, w, h, scale) ? "SEEN" : "no")}, back arrow {(HasBack(rgb, w, h, scale) ? "SEEN" : "no")}");
+            }
+
+            Thread.Sleep(300);
+        }
+
+        return 0;
+    }
+
     public void Dispose()
     {
         stop.Cancel();

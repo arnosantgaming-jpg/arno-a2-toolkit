@@ -22,7 +22,7 @@ public sealed class TrackerWindow : Window
     readonly StackPanel rows = new();
     readonly TextBlock status = new() { FontSize = 9.5, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 3, 2, 0) };
     readonly TextBlock session = new() { FontSize = 9.5, Foreground = Ui.Muted, Margin = new Thickness(6, 3, 2, 0) };
-    readonly Border toast = new() { Background = Brush.Parse("#33339DFF"), BorderBrush = Ui.Accent, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), Padding = new Thickness(6, 3), Margin = new Thickness(0, 0, 0, 3), IsVisible = false };
+    readonly Border toast = new() { Background = Brush.Parse("#333ADCD8"), BorderBrush = Ui.Accent, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), Padding = new Thickness(6, 3), Margin = new Thickness(0, 0, 0, 3), IsVisible = false };
     readonly Border recent, nearby, hideMaxed, backdrop = new() { CornerRadius = new CornerRadius(8), BorderBrush = Navy.OverlayRim, BorderThickness = new Thickness(1) };
     readonly Image art = new() { Stretch = Stretch.UniformToFill };
     readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(6) };

@@ -54,7 +54,7 @@ public sealed class PairWindow : Window
             CornerRadius = new CornerRadius(10),
             BorderThickness = new Thickness(1.5),
             BorderBrush = Navy.Accent,
-            Background = Brush.Parse("#F0080D16"),
+            Background = Brush.Parse("#F006090D"),
             Child = new StackPanel
             {
                 Spacing = 6,

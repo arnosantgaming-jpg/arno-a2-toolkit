@@ -27,9 +27,11 @@ if [[ -f "$app/capture/arno-a2-capture" ]] && cmp -s "$app/capture/arno-a2-captu
 fi
 rm -rf -- "$app"
 mv -- "$app.new" "$app"
-# A new name whenever the icon changes: KDE keeps showing a cached picture under the old one.
-rm -f -- "$share/icons/hicolor/256x256/apps/$id.png"
-cp -- "$app/icon.png" "$share/icons/hicolor/256x256/apps/$id-logo.png"
+# A new name whenever the icon changes, taken from the picture itself: KDE keeps showing a
+# cached picture under a name it has seen. Older names go.
+icon="$id-$(sha256sum -- "$app/icon.png" | cut -c1-8)"
+rm -f -- "$share/icons/hicolor/256x256/apps/$id.png" "$share/icons/hicolor/256x256/apps/$id"-*.png
+cp -- "$app/icon.png" "$share/icons/hicolor/256x256/apps/$icon.png"
 
 cat > "$bin" <<LAUNCH
 #!/usr/bin/env bash
@@ -49,7 +51,7 @@ Name=Arno's A2 Toolkit
 GenericName=AION 2 toolkit
 Comment=Pets, DPS meter and farming tools for AION 2
 Exec=$bin
-Icon=$id-logo
+Icon=$icon
 Terminal=false
 Categories=Game;
 StartupWMClass=arno-a2-toolkit

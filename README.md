@@ -5,14 +5,20 @@ passive capture program:
 
 - **Pets:** ranks, souls, live map and farming spots.
 - **DPS Meter:** damage, skill breakdown with damage over time, boss view with the boss's HP,
-  and a fight log.
+  and a fight log you can filter (target, length, day, kills, a player's name) and delete fights from.
 - **Resource Tracker:** where gathering nodes are, by type, with the closest of each.
 - **Hidden Cube Tracker:** every place a cube can appear, ranked, skipping spots you checked,
   with a sound and an on-screen alert when the game reports a cube (still being tested: it may
   only fire once a cube is being opened). Turn it off in the tool's settings. On KDE the toolkit adds its window rules once, so overlays stay above the game.
 
-The main window lists every tool with its switch; pick one to see what it's doing and its settings,
-grouped in cards. **Mini-map** has its own switch: while it's on, each open map tool (pets, resources,
+The main window opens on **Home**: your character and session with what you've earned, the next
+events, every tool's switch with what it's doing, and your last fight. **Arrange overlays** there
+outlines and names every open overlay so you can drag them into place; each lines up with the
+screen's edges and the others when you let go, and Done ends it. **My Character** shows your stats, equipped
+gear (enchant levels and breakthroughs), pet, wings and Daevanion boards from the official AION 2 site's
+Character Search, which can lag behind the game; looking up sends only your character's name there. If
+several characters share your name, it asks which is yours and remembers. The **Tools** page lists every tool
+with its switch; pick one to see what it's doing and its settings, grouped in cards. **Mini-map** has its own switch: while it's on, each open map tool (pets, resources,
 cubes) adds its ring and markers to it. **Server Ping** adds a small always-on-top ping readout you can
 drag anywhere. **Session
 Gains** adds one for the Kinah, bound Kinah, Abyss Points and Rank Points (net of what a defeat costs)
@@ -59,7 +65,9 @@ their page in the main window sets size, colours and text. On KDE, System Settin
 hide HP bars** a key. With **Hide in game menus** on (Settings), every overlay but alerts and subtitles
 steps aside while a game menu is open, seen from the close X or back arrow in the game's top-right
 corner, and lets clicks through to the game while hidden. With **Only while in game** on, overlays
-wait until the toolkit sees your character. Both were tested on Linux only so far.
+wait until the toolkit sees your character or the game world around you (players, monsters, hits),
+so they also show when the toolkit starts after you've logged in. The status bar says why overlays
+are hidden. Both were tested on Linux only so far.
 
 Built on Linux (CachyOS, KDE Wayland), where the game runs through Steam and Proton. The
 Windows version is built from the same code and has been tested on a Windows PC.

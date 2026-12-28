@@ -112,6 +112,26 @@ public sealed class Store(string folder)
             System.IO.File.Delete(old);
     }
 
+    /// <summary>Deletes saved fights by their id; ids that don't name one are ignored.</summary>
+    public void Delete(IEnumerable<string> ids)
+    {
+        foreach (string id in ids)
+        {
+            // An id is a file name in the history folder, never a path.
+            if (id.Length == 0 || id != Path.GetFileName(id))
+                continue;
+            string path = Path.Combine(HistoryFolder, id + ".json");
+            try
+            {
+                System.IO.File.Delete(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // still there: it shows again next time
+            }
+        }
+    }
+
     /// <summary>Saved fights, newest first.</summary>
     public IReadOnlyList<FightRecord> LoadFights()
     {
@@ -130,6 +150,25 @@ public sealed class Store(string folder)
             }
 
         return fights.OrderByDescending(f => f.Start).ToArray();
+    }
+
+    /// <summary>The newest fight, without reading the whole history.</summary>
+    public FightRecord? LoadLatest()
+    {
+        if (!Directory.Exists(HistoryFolder))
+            return null;
+        foreach (string path in Directory.GetFiles(HistoryFolder, "*.json").OrderByDescending(System.IO.File.GetLastWriteTimeUtc).Take(5))
+            try
+            {
+                if (JsonSerializer.Deserialize<FightRecord>(System.IO.File.ReadAllText(path), Json) is { } fight)
+                    return Renamed(fight);
+            }
+            catch (JsonException)
+            {
+                // a damaged file: try the one before
+            }
+
+        return null;
     }
 
     /// <summary>A fight saved before a skill's name was known gets it now, merged into the

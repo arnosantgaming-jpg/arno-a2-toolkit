@@ -329,14 +329,14 @@ class MainActivity : Activity() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     private companion object {
-        val NAVY = Color.parseColor("#080D16")
-        val SURFACE = Color.parseColor("#101A29")
-        val SURFACE2 = Color.parseColor("#152236")
-        val LINE = Color.parseColor("#26364C")
-        val LINE2 = Color.parseColor("#3A5270")
-        val TEXT = Color.parseColor("#E8EEF7")
-        val TEXT2 = Color.parseColor("#A8B7CA")
-        val MUTED = Color.parseColor("#71839A")
-        val ACCENT = Color.parseColor("#339DFF")
+        val NAVY = Color.parseColor("#06090D")
+        val SURFACE = Color.parseColor("#0C1319")
+        val SURFACE2 = Color.parseColor("#101920")
+        val LINE = Color.parseColor("#1A2731")
+        val LINE2 = Color.parseColor("#283A47")
+        val TEXT = Color.parseColor("#EAF1F5")
+        val TEXT2 = Color.parseColor("#B4C3CE")
+        val MUTED = Color.parseColor("#7A8B9A")
+        val ACCENT = Color.parseColor("#3ADCD8")
     }
 }

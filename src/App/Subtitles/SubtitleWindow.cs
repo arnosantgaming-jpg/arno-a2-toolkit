@@ -113,14 +113,8 @@ public sealed class SubtitleSettingsPanel : UserControl
     public SubtitleSettingsPanel(SubtitleSettings saved, Func<SubtitleService?> current, Action save, Action restart, Action restyle)
     {
         var panel = new StackPanel { Spacing = 10 };
-        var state = Ui.Note("");
-        void Show() => state.Text = current() is { } running ? running.Status : "Off";
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        timer.Tick += (_, _) => Show();
-        AttachedToVisualTree += (_, _) => timer.Start();
-        DetachedFromVisualTree += (_, _) => timer.Stop();
-        Show();
 
+        // What it's doing shows under the tool's name, above these settings.
         panel.Children.Add(Ui.Heading("Listen to"));
         var apps = new[] { SubtitleSettings.AllSound }.Concat(SubtitleService.Apps()).Append(saved.App).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         panel.Children.Add(Ui.Choice("App", apps, apps.First(a => string.Equals(a, saved.App, StringComparison.OrdinalIgnoreCase)), v =>
@@ -130,7 +124,6 @@ public sealed class SubtitleSettingsPanel : UserControl
             restart();
         }));
         panel.Children.Add(Ui.Note("Only this app's sound is heard, so pick your voice chat (Vesktop or Discord). The list shows apps playing sound now; open this page again after starting one. All sound hears everything your speakers or headset play, game and videos included, so game noise can turn into stray lines."));
-        panel.Children.Add(state);
 
         panel.Children.Add(Ui.Heading("Languages"));
         var spoken = SubtitleLanguages.Spoken;

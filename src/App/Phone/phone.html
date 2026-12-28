@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#080d16">
+<meta name="theme-color" content="#06090d">
 <meta name="referrer" content="no-referrer">
 <title>A2 Toolkit</title>
 <style>
   :root {
     color-scheme: dark;
-    --bg: #080d16; --side: #0b111d; --s1: #101a29; --s2: #152236; --s3: #1c2b40;
-    --line: #26364c; --line2: #3a5270; --text: #e8eef7; --text2: #a8b7ca; --muted: #71839a;
-    --accent: #339dff; --ok: #29d391; --warn: #f2b94b; --bad: #f05b65;
+    --bg: #06090d; --side: #080c11; --s1: #0c1319; --s2: #101920; --s3: #16212a;
+    --line: #1a2731; --line2: #283a47; --text: #eaf1f5; --text2: #b4c3ce; --muted: #7a8b9a;
+    --accent: #3adcd8; --ok: #4ade80; --warn: #f0c36a; --bad: #f87171;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bg); color: var(--text); font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -27,9 +27,9 @@
   }
   #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   .float { position: absolute; display: flex; flex-direction: column; gap: 6px; top: 10px; right: 10px; }
-  .float button { width: 42px; height: 42px; border-radius: 10px; background: #101a29e6; border: 1px solid var(--line2); color: var(--text); font: 600 18px system-ui, sans-serif; display: grid; place-items: center; }
+  .float button { width: 42px; height: 42px; border-radius: 10px; background: #0c1319e6; border: 1px solid var(--line2); color: var(--text); font: 600 18px system-ui, sans-serif; display: grid; place-items: center; }
   .float button[aria-pressed=true] { color: var(--accent); border-color: var(--accent); }
-  #where { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); padding: 5px 10px; border-radius: 9px; background: #101a29e6; border: 1px solid var(--line); font-size: 12.5px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #where { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); padding: 5px 10px; border-radius: 9px; background: #0c1319e6; border: 1px solid var(--line); font-size: 12.5px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #banner { position: absolute; left: 10px; right: 62px; top: 10px; padding: 9px 12px; border-radius: 10px; background: #3a2a0ae6; border: 1px solid var(--warn); color: #ffe7b0; font-weight: 600; font-size: 13px; }
   #banner[hidden] { display: none; }
 
@@ -42,21 +42,21 @@
   .facts b { color: var(--text); font-weight: 600; }
   .chips { display: flex; gap: 6px; }
   .chip { flex: 1; min-height: 38px; border-radius: 9px; border: 1px solid var(--line2); background: var(--s2); color: var(--text2); font: 600 13px system-ui, sans-serif; }
-  .chip[aria-pressed=true] { background: var(--tint); border-color: var(--tint); color: #06101c; }
+  .chip[aria-pressed=true] { background: var(--tint); border-color: var(--tint); color: #06090d; }
   /* Buttons as deck keys: an icon and a name; a lit key is an overlay that's on. */
   .deck { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   @media (orientation: portrait) and (min-width: 520px) { .deck { grid-template-columns: repeat(4, 1fr); } }
   .deck.small { margin-top: 10px; }
   .deck.small .key { aspect-ratio: 1.45 / 1; }
   .key { position: relative; aspect-ratio: 1 / 1; min-width: 0; border-radius: 14px; border: 1px solid var(--line2); padding: 8px 6px;
-    background: linear-gradient(180deg, #182639, #0e1826); color: var(--muted); box-shadow: inset 0 1px 0 #ffffff12, 0 3px 0 #02050a;
+    background: linear-gradient(180deg, #16212a, #0c1319); color: var(--muted); box-shadow: inset 0 1px 0 #ffffff12, 0 3px 0 #02050a;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font: 650 11.5px/1.15 system-ui, sans-serif; text-align: center; transition: transform .08s, box-shadow .15s; }
   .key svg { width: 30px; height: 30px; flex: none; }
   .deck.small .key svg { width: 24px; height: 24px; }
   .key .label { color: var(--text2); max-width: 100%; }
   .key .live { max-width: 100%; font-size: 10px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .key::after { content: ""; position: absolute; top: 8px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--line2); }
-  .key[aria-pressed=true] { border-color: var(--tint); color: var(--tint); background: linear-gradient(180deg, var(--glow), #0e1826 85%); box-shadow: 0 0 16px var(--glow), inset 0 1px 0 #ffffff1c, 0 3px 0 #02050a; }
+  .key[aria-pressed=true] { border-color: var(--tint); color: var(--tint); background: linear-gradient(180deg, var(--glow), #0c1319 85%); box-shadow: 0 0 16px var(--glow), inset 0 1px 0 #ffffff1c, 0 3px 0 #02050a; }
   .key[aria-pressed=true] .label { color: var(--text); }
   .key[aria-pressed=true]::after { background: var(--tint); box-shadow: 0 0 6px var(--tint); }
   .key.action { color: var(--tint); }
@@ -325,7 +325,7 @@ function draw(now) {
       const arrow = new Path2D("M0-12L8.5 8L0 3.5L-8.5 8Z");
       context.lineJoin = "round";
       context.lineWidth = 4.5;
-      context.strokeStyle = "#0b1118";
+      context.strokeStyle = "#080c11";
       context.stroke(arrow);
       context.fillStyle = "#4fc3f7";
       context.fill(arrow);
@@ -409,9 +409,9 @@ function flash(made) {
 }
 
 const mapKeys = {
-  next: deckKey("next", "Next spot", "#65bfff", true),
-  check: deckKey("check", "Cube checked", "#b879ff", true),
-  awake: deckKey("awake", "Keep screen on", "#f2b94b")
+  next: deckKey("next", "Next spot", "#8cf0ee", true),
+  check: deckKey("check", "Cube checked", "#a48bff", true),
+  awake: deckKey("awake", "Keep screen on", "#f0c36a")
 };
 mapKeys.awake.setAttribute("aria-pressed", "false");
 mapKeys.next.id = "next";

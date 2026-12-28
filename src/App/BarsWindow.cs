@@ -42,7 +42,7 @@ public sealed class BarSettings
 /// </summary>
 public sealed class BarsWindow : Window
 {
-    static readonly IBrush Track = new SolidColorBrush(Color.Parse("#080D16"), 0.82), Rim = Brush.Parse("#05080D"), Chip = Brush.Parse("#F0DBA8"), Shield = Brush.Parse("#4FA3E8"), Label = Navy.OverlayText;
+    static readonly IBrush Track = new SolidColorBrush(Color.Parse("#06090D"), 0.82), Rim = Brush.Parse("#05080D"), Chip = Brush.Parse("#F0DBA8"), Shield = Brush.Parse("#4FA3E8"), Label = Navy.OverlayText;
     static readonly TimeSpan ChipHold = TimeSpan.FromMilliseconds(500), FadeAfter = TimeSpan.FromSeconds(4), IdleAfter = TimeSpan.FromSeconds(2);
     readonly AppState app;
     readonly BarSettings saved;

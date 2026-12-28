@@ -18,6 +18,8 @@ internal static class Program
         // Started again by the toolkit to run Whisper on its own: see SpeechProcess.
         if (args.Length > 0 && args[0] == SpeechProcess.Flag)
             return SpeechProcess.Run(args);
+        if (args.Length > 0 && args[0] == "--menu-check")
+            return MenuWatch.Check();
         SelfUpdate.Finish(args);
         // One toolkit per user: a second start just exits.
         string lockPath = Path.Combine(Path.GetDirectoryName(ArnoA2.Protocol.CaptureChannel.DefaultPath())!, "app.lock");
@@ -51,7 +53,7 @@ public sealed class App : Application
     public override void Initialize()
     {
         RequestedThemeVariant = ThemeVariant.Dark;
-        Styles.Add(new FluentTheme());
+        Aether.Apply(this);
         // Subpixel text needs a solid background behind it: over the see-through overlays it comes
         // out with dark blocks and coloured edges around the letters.
         Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => TextOptions.SetTextRenderingMode(window, TextRenderingMode.Antialias));

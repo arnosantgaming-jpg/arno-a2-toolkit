@@ -75,6 +75,12 @@ var t0 = DateTimeOffset.Parse("2026-10-24T12:00:00Z");
     Check(walls.Rows(walls.Damage.Fight).All(r => r.Name != null), "with two Sorcerers, an unclaimed fire wall is left out rather than guessed");
     seen.Data(1, Spawn(5151, "Newcomer"), t0);
     Check(seen.Rows(seen.Damage.Fight).Single(r => r.Actor == 5151) is { Name: "Newcomer", Class: null }, "a reused id does not keep the old character's class");
+    var late = new Engine(store: null, new Settings { Character = "Hero" });
+    Check(!late.InWorld, "not in the world before any game traffic");
+    late.Data(1, Spawn(5300, "Stranger"), t0);
+    Check(late.LocalEntity == null && late.InWorld, "started after logging in, the world around you counts as in game");
+    late.Closed(1, t0);
+    Check(!late.InWorld, "logging out leaves the world");
     seen.Closed(1, t0);
     Check(seen.Rows(seen.Damage.Fight).All(r => r.Name == null && r.Class == null), "logging out forgets names");
 
@@ -161,6 +167,10 @@ var t0 = DateTimeOffset.Parse("2026-10-24T12:00:00Z");
     Check(looting.Items.Items.Count == 3, "a stack moving to another slot, known or not, isn't obtained");
     looting.Data(1, Slot(0, 888_888, 610_610_014, 1), t0.AddSeconds(50));
     Check(looting.Items.Items[0] is { Item: 610_610_014, Amount: 1 }, "but a new one a while later is");
+    looting.Data(1, identity, t0.AddSeconds(60));
+    looting.Data(1, identity, t0.AddSeconds(70));
+    looting.Data(1, Slot(1, 900_965, 610_530_001, 22), t0.AddSeconds(80));
+    Check(looting.Items.Items[0] is { Item: 610_530_001, Amount: 3 }, "changing zone keeps the stack counts, so the next pickup still counts");
 
     // Shields: cast with a size, then what is left after each hit, until the effect ends.
     byte[] Absorb(int target, byte type, int effect, uint skill, params int[] values) => Frame(0x05, 0x38, Cat(Var(target), new[] { type }, Var(14620), Var(effect), BitConverter.GetBytes(skill * 100 + 41), values.SelectMany(Var).ToArray(), BitConverter.GetBytes(12_320_040u)));

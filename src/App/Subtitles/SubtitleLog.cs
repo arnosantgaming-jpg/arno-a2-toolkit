@@ -96,6 +96,7 @@ public sealed class SubtitleLogPanel : UserControl
     public SubtitleLogPanel(SubtitleLog log, SubtitleSettings saved, Action save)
     {
         var panel = new StackPanel { Spacing = 10 };
+        panel.Children.Add(Ui.Heading("Keeping it"));
         panel.Children.Add(Ui.Toggle("Keep a log of what's heard", saved.KeepLog, v =>
         {
             saved.KeepLog = v;
@@ -119,10 +120,11 @@ public sealed class SubtitleLogPanel : UserControl
         {
             var all = log.Days();
             var labels = all.Select(d => d == DateTime.Today ? "Today" : d == DateTime.Today.AddDays(-1) ? "Yesterday" : d.ToString("ddd d MMM yyyy", CultureInfo.CurrentCulture)).ToArray();
-            days.ItemsSource = labels;
+            // Nothing to pick before the first line is heard.
+            days.ItemsSource = labels.Length > 0 ? labels : new[] { "Nothing yet" };
             days.Tag = all;
-            if (all.Count > 0)
-                days.SelectedIndex = day is { } d && all.Contains(d) ? all.ToList().IndexOf(d) : 0;
+            days.IsEnabled = all.Count > 0;
+            days.SelectedIndex = all.Count > 0 && day is { } d && all.Contains(d) ? all.ToList().IndexOf(d) : 0;
         }
 
         void Show()
@@ -138,6 +140,7 @@ public sealed class SubtitleLogPanel : UserControl
                 day = all[days.SelectedIndex];
             Show();
         };
+        panel.Children.Add(Ui.Heading("Read it"));
         var row = new DockPanel();
         DockPanel.SetDock(days, Dock.Right);
         row.Children.Add(days);

@@ -48,6 +48,8 @@ public sealed class HubSettings
     public List<string> Phones { get; set; } = new();
     public EventAlerts Events { get; set; } = new();
     public GearSettings Gear { get; set; } = new();
+    /// <summary>Which character on the official site is you, once found or picked.</summary>
+    public ArnoA2.App.Armory.Found? MyCharacter { get; set; }
     public bool Subtitles { get; set; }
     public SubtitleSettings SubtitleLook { get; set; } = new();
 
@@ -75,10 +77,10 @@ public sealed class HubSettings
 /// <summary>The toolkit's main window: a status bar on top, pages down the side, and on the
 /// Tools page every tool as a row with what it's doing right now, a shortcut and its switch,
 /// beside the chosen tool's settings. Closing it closes the toolkit.</summary>
-public sealed class HubWindow : Window
+public sealed partial class HubWindow : Window
 {
     const string SteamGame = "steam://rungameid/3393110";
-    public const string PetsDrawer = "pets", FinderDrawer = "finder", SessionDrawer = "session", MapDrawer = "map", MeterDrawer = "meter", LogDrawer = "log", ResourceDrawer = "resources", ResourceMapDrawer = "resource-map", CubeDrawer = "cubes", CubeMapDrawer = "cube-map", ToolkitDrawer = "toolkit", PhoneDrawer = "phone", EventsDrawer = "events", GearDrawer = "gear", AboutDrawer = "about", SettingsPage = "settings", ToolsPage = "tools", BarsPage = "bars-settings", SessionGainsPage = "session-settings", ItemLogPage = "itemlog-settings";
+    public const string PetsDrawer = "pets", FinderDrawer = "finder", SessionDrawer = "session", MapDrawer = "map", MeterDrawer = "meter", LogDrawer = "log", ResourceDrawer = "resources", ResourceMapDrawer = "resource-map", CubeDrawer = "cubes", CubeMapDrawer = "cube-map", ToolkitDrawer = "toolkit", PhoneDrawer = "phone", EventsDrawer = "events", GearDrawer = "gear", AboutDrawer = "about", SettingsPage = "settings", ToolsPage = "tools", BarsPage = "bars-settings", SessionGainsPage = "session-settings", ItemLogPage = "itemlog-settings", SubtitlesPage = "subtitles", SubtitleLogPage = "subtitle-log", HomePage = "home";
 
     /// <summary>A tool on the Tools page: its overlay, a live line, a shortcut and its settings tabs.</summary>
     sealed record Tool(string Key, string Name, string Group, Color Accent, string? Icon, string Glyph, string About, Func<bool> Running, Action Open, Action Close, Func<string> Live, (string Label, Action Act)? Quick, (string Tab, Func<Control> Page)[] Pages);
@@ -98,7 +100,7 @@ public sealed class HubWindow : Window
     readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly List<Tool> tools = new();
     readonly List<ToolRow> rows = new();
-    readonly List<(Border Track, Border Knob, Func<bool> On)> toggles = new();
+    readonly List<(Border Chip, TextBlock Word, Func<bool> On)> toggles = new();
     readonly List<(string Key, Border Item)> navigation = new();
     readonly Ellipse statusDot = new() { Width = 8, Height = 8 }, captureDot = new() { Width = 8, Height = 8 };
     readonly TextBlock statusText = Text("", 12.5, Navy.Text2, FontWeight.SemiBold), characterText = Text("", 12.5, Navy.Text, FontWeight.SemiBold), sessionText = Text("", 12.5, Navy.Text, FontWeight.SemiBold), pingText = Text("", 12, Navy.Text2, FontWeight.SemiBold), pingBars = Text("▂▄▆", 11, Navy.Muted), eventText = Text("", 12, Navy.Warning), captureText = Text("", 11.5, Navy.Text2), minimapText = Text("", 11.5, Navy.Text2), phoneText = Text("", 11.5, Navy.Text2), overlaysText = Text("", 11.5, Navy.Text2);
@@ -130,6 +132,7 @@ public sealed class HubWindow : Window
     readonly SubtitleLog subtitleLog;
     AlertWindow? alert;
     MenuWatch? menus;
+    readonly OverlayArranger arranger = new(ArrangedWindows);
     readonly Dictionary<Window, PixelPoint> stepped = new();
     readonly DispatcherTimer menuCheck = new() { Interval = TimeSpan.FromMilliseconds(100) };
     // Overlays that step aside in game menus and out of game. Live subtitles stay: voice chat
@@ -138,7 +141,7 @@ public sealed class HubWindow : Window
     DateTimeOffset eventsChecked = DateTimeOffset.UtcNow;
     DateTimeOffset? lastCube;
     readonly GearWatch gear = new();
-    string opened = ToolsPage;
+    string opened = HomePage;
     bool closing;
 
     public HubWindow(AppState app, MapHub position)
@@ -210,7 +213,7 @@ public sealed class HubWindow : Window
         };
         Content = new Panel { Children = { face, outline } };
         ShowTool(tools[0], 0);
-        Mark();
+        ShowHome();
 
         app.Changed += Refresh;
         app.CubeSeen += CubeAlert;
@@ -223,7 +226,13 @@ public sealed class HubWindow : Window
                 GearAlert(change);
         };
         clock.Start();
-        menuCheck.Tick += (_, _) => HideOverlays(menus?.Open == true || saved.InGameOnly && app.Meter.LocalEntity == null);
+        // While arranging, every overlay stays on screen.
+        menuCheck.Tick += (_, _) =>
+        {
+            HideOverlays(!arranger.On && HiddenWhy() != null);
+            arranger.Refresh();
+        };
+        arranger.Changed += () => Dispatcher.UIThread.Post(Refresh);
         menuCheck.Start();
         Refresh();
         Opened += (_, _) =>
@@ -257,6 +266,7 @@ public sealed class HubWindow : Window
             app.Changed -= Refresh;
             app.CubeSeen -= CubeAlert;
             app.Engine.Decoded -= GearSeen;
+            arranger.Stop();
             alert?.Close();
             clock.Stop();
             menuCheck.Stop();
@@ -278,7 +288,7 @@ public sealed class HubWindow : Window
     {
         var invariant = CultureInfo.InvariantCulture;
         string Overlay(string what) => what + " Drag the overlay to move it.";
-        tools.Add(new("meter", "DPS Meter", "COMBAT", Color.Parse("#FF5968"), "cdps.png", "", "Real-time damage for you and your party, with a skill breakdown and boss fights saved.",
+        tools.Add(new("meter", "DPS Meter", "COMBAT", Color.Parse("#FF6B7A"), "cdps.png", "", "Real-time damage for you and your party, with a skill breakdown and boss fights saved.",
             () => meter != null, OpenMeter, () => meter?.Close(), () =>
             {
                 var fight = app.Meter.Damage.Fight;
@@ -305,18 +315,18 @@ public sealed class HubWindow : Window
                 panel.Children.Add(Ui.Note("Drag the mini-map to move it; its slider sets how see-through it is. Turn on the Pet, Resource or Hidden Cube Tracker to put their marks on it."));
                 return panel;
             }) }));
-        tools.Add(new("resources", "Resource Tracker", "FARMING", Color.Parse("#29D391"), "cleaf.png", "", "Where gathering nodes and materials spawn, on the map and mini-map.",
+        tools.Add(new("resources", "Resource Tracker", "FARMING", Color.Parse("#4ADE80"), "cleaf.png", "", "Where gathering nodes and materials spawn, on the map and mini-map.",
             () => resources != null, OpenResources, () => resources?.Close(), () =>
             {
                 long gathered = app.Meter.Items.Items.Where(i => ItemTable.Get(i.Item).Category == "Gatherable Material").Sum(i => i.Amount);
                 return $"{Region()} · {Plural(nodes.Preferences.Kinds.Count, "kind")} shown · {gathered.ToString("N0", invariant)} gathered";
             }, ("Map", OpenResourceMap),
             new (string, Func<Control>)[] { ("Settings", () => new ResourceSettingsPanel(nodes, () => resources)), ("Map", () => new MapPanel(nodes)) }));
-        tools.Add(new("pets", "Pet Tracker", "FARMING", Color.Parse("#65BFFF"), "cpet.png", "", "Pet ranks, the souls you still need and where to farm them.",
+        tools.Add(new("pets", "Pet Tracker", "FARMING", Color.Parse("#8CF0EE"), "cpet.png", "", "Pet ranks, the souls you still need and where to farm them.",
             () => pets != null, OpenPets, () => pets?.Close(), () => $"{Plural((int)app.Engine.Session.TotalSouls, "soul")} and {Plural(app.Engine.Session.Kills, "kill")} this session",
             ("Find a pet", () => ShowDrawer(FinderDrawer)),
             new (string, Func<Control>)[] { ("Settings", () => new PetSettingsPanel(app, maps)), ("Find a pet", () => new FinderPanel(app, maps, OpenMap)), ("Session", () => new SessionPanel(app)), ("Map", () => new MapPanel(maps)) }));
-        tools.Add(new("cubes", "Hidden Cube Tracker", "FARMING", Color.Parse("#B879FF"), "ccube.png", "", "Where Hidden Cubes can appear in Verteron and Altgard, and an alert when one does.",
+        tools.Add(new("cubes", "Hidden Cube Tracker", "FARMING", Color.Parse("#A48BFF"), "ccube.png", "", "Where Hidden Cubes can appear in Verteron and Altgard, and an alert when one does.",
             () => cubes != null, OpenCubes, () => cubes?.Close(), () => (spots.Preferences.Alerts ? "Alerts on" : "Alerts off") + (lastCube is { } seen ? $" · last cube {Ago(seen)}" : " · no cube seen yet"),
             ("Map", OpenCubeMap),
             new (string, Func<Control>)[] { ("Settings", () => new CubeSettingsPanel(spots, () => cubes)), ("Map", () => new MapPanel(spots)) }));
@@ -442,30 +452,58 @@ public sealed class HubWindow : Window
     Control Sidebar()
     {
         // The logo carries the toolkit's name.
-        var brand = new Image { Source = Picture("logo.png"), Width = 128, Height = 128, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 10) };
-        RenderOptions.SetBitmapInterpolationMode(brand, BitmapInterpolationMode.HighQuality);
-        var items = new StackPanel { Spacing = 4, Margin = new Thickness(12, 0) };
-        foreach (var (key, label, icon) in new[] { (ToolsPage, "Tools", "i-home.png"), (EventsDrawer, "Event Alerts", "i-bell.png"), (GearDrawer, "Gear Sets", "r-shield.png"), (PhoneDrawer, "Phone Map", "i-phone.png"), (SettingsPage, "Settings", "p-quick.png"), (ToolkitDrawer, "Toolkit", "i-gear.png"), (AboutDrawer, "About", "i-info.png") })
+        var mark = new Image { Source = Picture("logo.png"), Width = 46, Height = 46 };
+        RenderOptions.SetBitmapInterpolationMode(mark, BitmapInterpolationMode.HighQuality);
+        var brand = new StackPanel
         {
-            if (key == AboutDrawer)
-                items.Children.Add(new Border { Height = 1, Background = Navy.Line, Margin = new Thickness(6, 8) });
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center, Children = { Art(icon, 20, 20), Text(label, 13.5, Navy.Text) } };
-            var item = Hot(new Border { Height = 40, Padding = new Thickness(12, 0), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Background = Brushes.Transparent, Child = row }, () => ShowDrawer(key));
-            navigation.Add((key, item));
-            items.Children.Add(item);
+            Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(16, 14, 12, 14),
+            Children = { mark, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Navy.Caps("Arno's A2", Navy.Accent, 10), Text("Toolkit", 15, Navy.Text, FontWeight.Bold) } } }
+        };
+        var items = new StackPanel { Spacing = 2, Margin = new Thickness(12, 0, 12, 8) };
+        // Grouped, each with a line on what's there.
+        var groups = new (string? Group, (string Key, string Label, string About, string Icon)[] Items)[]
+        {
+            (null, new[] { (HomePage, "Home", "Today at a glance", "i-home.png") }),
+            ("Play", new[]
+            {
+                (CharacterPage, "My Character", "Your stats and gear", "r-star.png"),
+                (ToolsPage, "Tools", "Overlays and trackers", "p-tools.png"),
+                (GearDrawer, "Gear Sets", "The right set for the place", "r-shield.png"),
+                (EventsDrawer, "Event Alerts", "Festivals, invasions, rifts", "i-bell.png"),
+                (PhoneDrawer, "Phone Map", "The live map on your phone", "i-phone.png")
+            }),
+            ("App", new[]
+            {
+                (SettingsPage, "Settings", "Startup and overlays", "p-quick.png"),
+                (ToolkitDrawer, "Toolkit", "Capture and your data", "i-gear.png"),
+                (AboutDrawer, "About", "Version and updates", "i-info.png")
+            })
+        };
+        foreach (var (group, entries) in groups)
+        {
+            if (group != null)
+                items.Children.Add(Navy.Caps(group, Navy.Muted, 9.5).WithMargin(new Thickness(12, 12, 0, 4)));
+            foreach (var (key, label, about, icon) in entries)
+            {
+                var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Text(label, 13, Navy.Text, FontWeight.SemiBold), Text(about, 10.5, Navy.Muted) } };
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center, Children = { Art(icon, 18, 18), words } };
+                var item = Hot(new Border { Height = 40, Padding = new Thickness(10, 0), CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(2, 0, 0, 0), Background = Brushes.Transparent, Child = row }, () => ShowDrawer(key));
+                navigation.Add((key, item));
+                items.Children.Add(item);
+            }
         }
 
         // The castle fades into the menu above it; the version sits on it.
-        var art = new Image { Source = Picture("nav-bottom.png"), Stretch = Stretch.UniformToFill, Height = 190, Opacity = 0.85, VerticalAlignment = VerticalAlignment.Bottom };
-        var fade = new Border { Height = 190, VerticalAlignment = VerticalAlignment.Bottom, Background = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative), GradientStops = { new GradientStop(Color.Parse("#FF0B111D"), 0), new GradientStop(Color.Parse("#000B111D"), 0.45), new GradientStop(Color.Parse("#990B111D"), 1) } } };
+        var art = new Image { Source = Picture("nav-bottom.png"), Stretch = Stretch.UniformToFill, Height = 150, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Bottom };
+        var fade = new Border { Height = 150, VerticalAlignment = VerticalAlignment.Bottom, Background = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative), GradientStops = { new GradientStop(Color.Parse("#FF080C11"), 0), new GradientStop(Color.Parse("#00080C11"), 0.45), new GradientStop(Color.Parse("#99080C11"), 1) } } };
         var foot = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 0, 14), VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Children = { updatePrompt, new TextBlock { Text = "v" + Version, FontSize = 12, Foreground = Navy.Text2, HorizontalAlignment = HorizontalAlignment.Center } } };
-        var bottom = new Panel { Height = 190, ClipToBounds = true, Children = { art, fade, foot } };
-        var side = new DockPanel { Width = 210 };
+        var bottom = new Panel { Height = 150, ClipToBounds = true, Children = { art, fade, foot } };
+        var side = new DockPanel { Width = 214 };
         DockPanel.SetDock(brand, Dock.Top);
         DockPanel.SetDock(bottom, Dock.Bottom);
         side.Children.Add(brand);
         side.Children.Add(bottom);
-        side.Children.Add(items);
+        side.Children.Add(new ScrollViewer { Content = items, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
         return new Border { Background = Navy.Sidebar, BorderBrush = Navy.Line, BorderThickness = new Thickness(0, 0, 1, 0), Child = side };
     }
 
@@ -543,6 +581,7 @@ public sealed class HubWindow : Window
 
     void ShowTool(Tool tool, int page)
     {
+        homeLive = null;
         current = tool;
         tab = Math.Clamp(page, 0, Math.Max(0, tool.Pages.Length - 1));
         opened = ToolsPage;
@@ -569,8 +608,8 @@ public sealed class HubWindow : Window
         {
             int index = i;
             bool on = i == tab;
-            var label = new TextBlock { Text = tool.Pages[i].Tab, FontSize = 13, FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal, Foreground = on ? Brushes.White : Navy.Text2, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            tabs.Children.Add(Hot(new Border { Height = 34, Margin = new Thickness(2), CornerRadius = new CornerRadius(6), Background = on ? Navy.Accent : Brushes.Transparent, Child = label }, () => ShowTool(tool, index)));
+            var label = new TextBlock { Text = tool.Pages[i].Tab, FontSize = 13, FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal, Foreground = on ? Navy.Accent : Navy.Text2, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            tabs.Children.Add(Hot(new Border { Height = 32, Margin = new Thickness(2), CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), BorderBrush = on ? Navy.Accent : Brushes.Transparent, Background = on ? Navy.AccentSoft : Brushes.Transparent, Child = label }, () => ShowTool(tool, index)));
         }
 
         tabsFrame.IsVisible = tool.Pages.Length > 1;
@@ -621,12 +660,11 @@ public sealed class HubWindow : Window
         var inside = new StackPanel();
         if (title != null)
         {
-            inside.Children.Add(new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = Navy.Text });
-            inside.Children.Add(new Border { Height = 1, Background = Navy.Line, Margin = new Thickness(-16, 10, -16, 12) });
+            inside.Children.Add(Navy.Caps(title).WithMargin(new Thickness(0, 0, 0, 12)));
         }
 
         inside.Children.Add(body);
-        var card = new Border { Padding = new Thickness(16, 12, 16, 14), CornerRadius = new CornerRadius(8), Background = Navy.Surface2, BorderBrush = Navy.Line, BorderThickness = new Thickness(1), Child = inside };
+        var card = new Border { Padding = new Thickness(16, 14, 16, 16), CornerRadius = new CornerRadius(10), Background = Navy.Surface1, BorderBrush = Navy.Line, BorderThickness = new Thickness(1), Child = inside };
         card.Classes.Add("card");
         return card;
     }
@@ -645,8 +683,15 @@ public sealed class HubWindow : Window
     /// <summary>Opens a page: a tool's tab on the Tools page, or one of the side menu's pages.</summary>
     public void ShowDrawer(string key)
     {
+        homeLive = null;
         switch (key)
         {
+            case HomePage:
+                ShowHome();
+                return;
+            case CharacterPage:
+                ShowCharacter();
+                return;
             case ToolsPage:
                 ShowTool(current ?? tools[0], tab);
                 return;
@@ -661,6 +706,9 @@ public sealed class HubWindow : Window
                 return;
             case CubeDrawer or CubeMapDrawer:
                 ShowTool(ToolOf("cubes"), key == CubeMapDrawer ? 1 : 0);
+                return;
+            case SubtitlesPage or SubtitleLogPage:
+                ShowTool(ToolOf("subtitles"), key == SubtitleLogPage ? 1 : 0);
                 return;
             case BarsPage or SessionGainsPage or ItemLogPage:
                 ShowTool(ToolOf(key == BarsPage ? "bars" : key == SessionGainsPage ? "session" : "itemlog"), 0);
@@ -721,7 +769,7 @@ public sealed class HubWindow : Window
         });
         Setting("Reopen tools at start", "Bring back the overlays that were open last time.", () => saved.Restore, () => Remember(s => s.Restore = !s.Restore));
         Setting("Hide in game menus", "Step overlays out of the way while a game menu covers the screen.", () => saved.HideInMenus, () => Remember(s => s.HideInMenus = !s.HideInMenus));
-        Setting("Only while in game", "Show overlays only once your character is found.", () => saved.InGameOnly, () => Remember(s => s.InGameOnly = !s.InGameOnly));
+        Setting("Only while in game", "Show overlays only once you're in the world: your character found, or players and monsters around you.", () => saved.InGameOnly, () => Remember(s => s.InGameOnly = !s.InGameOnly));
         Setting("Check for updates at start", "Asks GitHub for the newest version number; nothing about you is sent.", () => saved.CheckUpdates, () => Remember(s => s.CheckUpdates = !s.CheckUpdates));
         Refresh();
         return panel;
@@ -733,7 +781,7 @@ public sealed class HubWindow : Window
         foreach (var (key, item) in navigation)
         {
             bool on = key == opened;
-            item.Background = on ? Brush.Parse("#1A339DFF") : Brushes.Transparent;
+            item.Background = on ? Navy.Surface2 : Brushes.Transparent;
             item.BorderBrush = on ? Navy.Accent : Brushes.Transparent;
         }
     }
@@ -784,10 +832,13 @@ public sealed class HubWindow : Window
         captureText.Foreground = app.CaptureProblem ? Navy.Danger : found ? Navy.Success : Navy.Text2;
         minimapText.Text = !position.Mini.On ? "Off" : position.Mini.Window != null ? "On" : "Waiting for a map tool";
         phoneText.Text = phone.Link is { } link ? new Uri(link).Authority : "Off";
-        overlaysText.Text = $"{tools.Count(t => t.Running())} / {tools.Count}";
+        overlaysText.Text = $"{tools.Count(t => t.Running())} / {tools.Count}" + (!arranger.On && HiddenWhy() is { } why ? $", hidden: {why}" : "");
         pingText.Text = app.Ping is int ms ? $"{ms} ms" : "— ms";
         var pingTone = app.Ping switch { null => Navy.Muted, < 80 => Navy.Success, < 150 => Navy.Warning, _ => Navy.Danger };
         pingText.Foreground = pingBars.Foreground = pingTone;
+
+        if (opened == HomePage)
+            homeLive?.Invoke();
 
         foreach (var (tool, row) in rows)
         {
@@ -803,15 +854,11 @@ public sealed class HubWindow : Window
             badgeText.Text = running ? "● On" : "Off";
             badgeText.Foreground = running ? Navy.Success : Navy.Muted;
             detailBadge.BorderBrush = running ? Navy.Success : Navy.LineStrong;
-            detailBadge.Background = running ? Brush.Parse("#1A29D391") : Brushes.Transparent;
+            detailBadge.Background = running ? Brush.Parse("#1A4ADE80") : Brushes.Transparent;
         }
 
-        foreach (var (track, knob, on) in toggles)
-        {
-            bool yes = on();
-            track.Background = yes ? Navy.Accent : Navy.LineStrong;
-            knob.HorizontalAlignment = yes ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        }
+        foreach (var (chip, word, on) in toggles)
+            Light(chip, word, on());
 
 
         WatchMenus();
@@ -841,6 +888,14 @@ public sealed class HubWindow : Window
             menus = null;
         }
     }
+
+    /// <summary>Why the overlays are stepped aside right now, or null when they show.</summary>
+    string? HiddenWhy() => menus?.Open == true ? "a game menu is open" : saved.InGameOnly && !app.Meter.InWorld ? "waiting until you're in game" : null;
+
+    // What Arrange overlays moves: the overlays and the subtitles.
+    static IEnumerable<Window> ArrangedWindows() =>
+        Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop
+            ? desktop.Windows.Where(w => Overlays.Contains(w.Title ?? "") || w.Title == KdeWindowRules.SubtitleTitle) : Enumerable.Empty<Window>();
 
     static IEnumerable<Window> OverlayWindows() =>
         Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop
@@ -933,23 +988,30 @@ public sealed class HubWindow : Window
 
     // ---------------------------------------------------------------- small parts
 
+    // A switch as an On/Off chip: lit cyan when on.
     Border Toggle(Func<bool> on, Action flip, string tip)
     {
-        var knob = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), Background = Navy.Text, Margin = new Thickness(2) };
-        var track = new Border { Width = 32, Height = 16, CornerRadius = new CornerRadius(8), Child = knob, VerticalAlignment = VerticalAlignment.Center };
-        toggles.Add((track, knob, on));
-        bool yes = on();
-        track.Background = yes ? Navy.Accent : Navy.LineStrong;
-        knob.HorizontalAlignment = yes ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        return Hot(track, () =>
+        var word = new TextBlock { FontSize = 11.5, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var chip = new Border { MinWidth = 44, Height = 24, Padding = new Thickness(10, 0), CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), Child = word, VerticalAlignment = VerticalAlignment.Center };
+        toggles.Add((chip, word, on));
+        Light(chip, word, on());
+        return Hot(chip, () =>
         {
             flip();
             Refresh();
         }, tip);
     }
 
+    static void Light(Border chip, TextBlock word, bool on)
+    {
+        word.Text = on ? "On" : "Off";
+        word.Foreground = on ? Navy.Accent : Navy.Muted;
+        chip.Background = on ? Navy.AccentSoft : Brushes.Transparent;
+        chip.BorderBrush = on ? Navy.Accent : Navy.LineStrong;
+    }
+
     static Border Button(string label, Action act, string? tip, bool primary = false) =>
-        Hot(new Border { Padding = new Thickness(10, 4), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), Background = primary ? Navy.Accent : Navy.Surface2, BorderBrush = primary ? Navy.Accent : Navy.LineStrong, VerticalAlignment = VerticalAlignment.Center, Child = Text(label, 12, primary ? Navy.Background : Navy.Text2, primary ? FontWeight.SemiBold : FontWeight.Normal) }, act, tip);
+        Hot(new Border { Padding = new Thickness(12, 5), CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), Background = primary ? Navy.Accent : Brushes.Transparent, BorderBrush = primary ? Navy.Accent : Navy.LineStrong, VerticalAlignment = VerticalAlignment.Center, Child = Text(label, 12, primary ? Navy.Background : Navy.Text2, FontWeight.SemiBold) }, act, tip);
 
     static Border Pill(Ellipse? dot, TextBlock text)
     {

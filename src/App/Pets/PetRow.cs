@@ -10,16 +10,16 @@ namespace ArnoA2.App;
 /// <summary>Colours and small builders shared by the windows.</summary>
 public static class Ui
 {
-    public static readonly IBrush Window = Brush.Parse("#080D16");
-    public static readonly IBrush Panel = Brush.Parse("#101A29");
-    public static readonly IBrush Line = Brush.Parse("#26364C");
-    public static readonly IBrush Accent = Brush.Parse("#339DFF");
-    public static readonly IBrush Bright = Brush.Parse("#65BFFF");
-    public static readonly IBrush Muted = Brush.Parse("#8A9BB0");
-    public static readonly IBrush Good = Brush.Parse("#29D391");
-    public static readonly IBrush Track = Brush.Parse("#1C2B40");
+    public static readonly IBrush Window = Brush.Parse("#06090D");
+    public static readonly IBrush Panel = Brush.Parse("#0C1319");
+    public static readonly IBrush Line = Brush.Parse("#1A2731");
+    public static readonly IBrush Accent = Brush.Parse("#3ADCD8");
+    public static readonly IBrush Bright = Brush.Parse("#8CF0EE");
+    public static readonly IBrush Muted = Brush.Parse("#7A8B9A");
+    public static readonly IBrush Good = Brush.Parse("#4ADE80");
+    public static readonly IBrush Track = Brush.Parse("#16212A");
 
-    public static readonly Color Backdrop = Color.Parse("#080D16");
+    public static readonly Color Backdrop = Color.Parse("#06090D");
 
     public static Border Flat(string label, Action action, string? tip = null) => Dps.Ui.Flat(label, action, tip, Line, Muted);
 

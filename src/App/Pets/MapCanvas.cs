@@ -215,7 +215,7 @@ public sealed class MapCanvas : Control
                 // A plain dot while the camera is not read; a heading guessed from movement
                 // spun around on every small correction.
                 // White centre and thick blue ring keep it distinct from the coloured mob dots.
-                context.DrawEllipse(Brushes.White, new Pen(Brush.Parse("#0B1118"), 1), at, 9, 9);
+                context.DrawEllipse(Brushes.White, new Pen(Brush.Parse("#080C11"), 1), at, 9, 9);
                 context.DrawEllipse(Brushes.White, new Pen(Player, 3.5), at, 6, 6);
             }
         }
@@ -238,7 +238,7 @@ public sealed class MapCanvas : Control
 
         using (context.PushTransform(Matrix.CreateRotation(degrees * Math.PI / 180) * Matrix.CreateTranslation(at.X, at.Y)))
         {
-            context.DrawGeometry(null, new Pen(Brush.Parse("#0B1118"), 4.5) { LineJoin = PenLineJoin.Round }, shape);
+            context.DrawGeometry(null, new Pen(Brush.Parse("#080C11"), 4.5) { LineJoin = PenLineJoin.Round }, shape);
             context.DrawGeometry(Player, new Pen(Brushes.White, 2) { LineJoin = PenLineJoin.Round }, shape);
         }
     }
