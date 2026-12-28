@@ -121,7 +121,7 @@ public sealed class BarsSettingsPanel : UserControl
                 OverlayUi.Section("Behaviour",
                     OverlayUi.Tick("Stamina bar", bars.Stamina, on => { bars.Stamina = on; changed(); }),
                     OverlayUi.Chips("Buff and debuff timers", BarSettings.TimerChoices, () => bars.Timers, Set(v => bars.Timers = v)),
-                    Ui.Note("Timers sit under the bars: red from an enemy, cyan your own, green from someone else. The game doesn't send their names; pick an icon for each below and its timer shows it."),
+                    Ui.Note("Timers sit under the bars: red from an enemy, gold for scrolls, food and potions, cyan your own skills, green someone else's. Each shows its icon and the time left."),
                     OverlayUi.Chips("Pulse the HP bar when low", pulses, () => bars.LowHp == 0 ? "Off" : $"Below {bars.LowHp} %",
                         Set(v => bars.LowHp = v == "Off" ? 0 : int.Parse(v.Split(' ')[1], CultureInfo.InvariantCulture))),
                     OverlayUi.Tick("Fade when HP, mana and stamina are full", bars.Fade, on => { bars.Fade = on; changed(); }),
@@ -151,7 +151,8 @@ public sealed class BarsSettingsPanel : UserControl
         Control Row(Aura aura, DateTimeOffset now)
         {
             string id = aura.Effect.ToString(CultureInfo.InvariantCulture);
-            string? key = AuraIcons.For(bars.Icons, aura.Effect);
+            string? picked = AuraIcons.For(bars.Icons, aura.Effect);
+            string? key = picked ?? AuraIcons.Guess(aura.Name, aura.Summary, aura.Source);
             var (rim, from) = aura.Source switch
             {
                 AuraSource.Enemy => (Brush.Parse("#F87171"), "From " + (aura.CasterName.Length > 0 ? aura.CasterName : "an enemy")),
@@ -163,11 +164,12 @@ public sealed class BarsSettingsPanel : UserControl
                 : new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(5), BorderBrush = rim, BorderThickness = new Thickness(1), Child = new TextBlock { Text = "?", Foreground = rim, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children =
             {
-                new TextBlock { Text = key != null ? AuraIcons.Words(key) : "No icon yet", FontSize = 13, Foreground = Navy.Text, FontWeight = FontWeight.SemiBold },
-                new TextBlock { Text = $"{from} · {BarsWindow.Countdown(aura.Left(now))}{(BarsWindow.Countdown(aura.Left(now)).EndsWith('m') ? "" : " s")} left · effect {id}", FontSize = 11.5, Foreground = Navy.Muted }
+                new TextBlock { Text = aura.Name ?? "Unknown effect", FontSize = 13, Foreground = Navy.Text, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = aura.Summary is { Length: > 0 } does ? does : key != null ? AuraIcons.Words(key) : "", FontSize = 11.5, Foreground = Navy.Text2, TextWrapping = TextWrapping.Wrap, IsVisible = aura.Summary is { Length: > 0 } || key != null },
+                new TextBlock { Text = (picked != null ? "Your icon · " : key != null ? "Icon chosen for you · " : "No icon · ") + $"{from} · {BarsWindow.Countdown(aura.Left(now))}{(BarsWindow.Countdown(aura.Left(now)).EndsWith('m') ? "" : " s")} left · effect {id}", FontSize = 11.5, Foreground = Navy.Muted }
             } };
             var icons = new WrapPanel { Width = 12 * 40 };
-            var pick = new Button { Content = key != null ? "Change" : "Pick icon", VerticalAlignment = VerticalAlignment.Center, Flyout = new Flyout { Content = icons } };
+            var pick = new Button { Content = key != null ? "Change icon" : "Pick icon", VerticalAlignment = VerticalAlignment.Center, Flyout = new Flyout { Content = icons } };
             foreach (string option in AuraIcons.All(aura.Source == AuraSource.Enemy))
             {
                 var choice = new Border { Width = 38, Height = 38, Margin = new Thickness(1), CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1), BorderBrush = option == key ? Navy.Accent : Brushes.Transparent,
@@ -189,7 +191,7 @@ public sealed class BarsSettingsPanel : UserControl
             row.Children.Add(words);
             Grid.SetColumn(pick, 2);
             row.Children.Add(pick);
-            if (bars.Icons.ContainsKey(id))
+            if (picked != null && bars.Icons.ContainsKey(id))
             {
                 var clear = new Button { Content = "Clear", VerticalAlignment = VerticalAlignment.Center };
                 clear.Click += (_, _) =>
@@ -209,7 +211,7 @@ public sealed class BarsSettingsPanel : UserControl
         var refresh = new Button { Content = "Show what's on you" };
         refresh.Click += (_, _) => Fill();
         return OverlayUi.Section("Buff and debuff icons",
-            Ui.Note("The game doesn't say what an effect is, so pick an icon for each one: use a scroll or take a debuff, press Show what's on you, and pick. It shows on that effect's timer from then on."),
+            Ui.Note("Each effect on you, with its name from the game's own text. Each gets an icon from what it does; Change icon picks another, which its timer shows from then on."),
             refresh, list);
     }
 }

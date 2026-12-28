@@ -48,6 +48,20 @@ public static class GameNames
 
     public static Npc? FindNpc(int code) => Npcs.Value.GetValueOrDefault(code);
 
+    static readonly Lazy<Dictionary<uint, (string Name, string Summary)>> Effects = new(() => Read("effects.tsv").ToDictionary(f => uint.Parse(f[0]), f => (f[1], f.Length > 2 ? f[2] : "")));
+
+    /// <summary>A buff or debuff's name and what it does, from the game's own text; an id that
+    /// isn't listed goes to the nearest one before it in its family (the last two digits).</summary>
+    public static (string Name, string Summary)? Effect(uint effect)
+    {
+        if (Effects.Value.TryGetValue(effect, out var found))
+            return found;
+        for (uint id = effect - 1; id >= effect - effect % 100 && id > 0; id--)
+            if (Effects.Value.TryGetValue(id, out found))
+                return found;
+        return null;
+    }
+
     // Skills (base ids, last four digits zeroed) whose absorbing effect is a shield, as the
     // game's blue HP bar shows it; others, such as Recuperation, are heals that drain in ticks.
     static readonly HashSet<uint> Shields = new() { 12320000 /* Nezekan's Shield */, 18730000 /* Protection Circle */ };

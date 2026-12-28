@@ -238,10 +238,10 @@ public sealed class BarsWindow : Window
         face.IsHitTestVisible = target > 0;
     }
 
-    static readonly IBrush EnemyRim = Brush.Parse("#F87171"), EnemyFill = new SolidColorBrush(Color.Parse("#3A1216"), 0.9),
-        YourRim = Brush.Parse("#3ADCD8"), YourFill = new SolidColorBrush(Color.Parse("#0C2A2C"), 0.9),
-        AllyRim = Brush.Parse("#4ADE80"), AllyFill = new SolidColorBrush(Color.Parse("#10281A"), 0.9),
-        StripFill = new SolidColorBrush(Color.Parse("#06090D"), 0.8);
+    static readonly IBrush EnemyRim = Brush.Parse("#F87171"), EnemyFill = new SolidColorBrush(Color.Parse("#3A1216"), 0.45),
+        YourRim = Brush.Parse("#3ADCD8"), YourFill = new SolidColorBrush(Color.Parse("#0C2A2C"), 0.45),
+        AllyRim = Brush.Parse("#4ADE80"), AllyFill = new SolidColorBrush(Color.Parse("#10281A"), 0.45),
+        StripFill = new SolidColorBrush(Color.Parse("#06090D"), 0.3);
 
     /// <summary>The timers to show for a choice of All, Debuffs or Off.</summary>
     public static IReadOnlyList<ArnoA2.Meter.Aura> Shown(IReadOnlyList<ArnoA2.Meter.Aura> auras, string choice, int most = 10) => choice switch
@@ -285,22 +285,22 @@ public sealed class BarsWindow : Window
                 ArnoA2.Meter.AuraSource.You => (YourRim, YourFill),
                 _ => (AllyRim, AllyFill)
             };
-            var picture = AuraIcons.For(saved.Icons, aura.Effect) is { } key ? AuraIcons.Picture(key) : null;
+            var picture = (AuraIcons.For(saved.Icons, aura.Effect) ?? AuraIcons.Guess(aura.Name, aura.Summary, aura.Source)) is { } key ? AuraIcons.Picture(key) : null;
             icon.Source = picture;
             icon.IsVisible = picture != null;
-            (chip.Width, chip.Height) = picture != null ? (42, 60) : (30, 24);
+            (chip.Width, chip.Height) = picture != null ? (24, 36) : (30, 24);
             // The icon stands clear at the top, the time below it.
-            icon.Width = icon.Height = picture != null ? 42 : double.NaN;
+            icon.Width = icon.Height = picture != null ? 24 : double.NaN;
             icon.VerticalAlignment = VerticalAlignment.Top;
             chip.BorderThickness = new Thickness(picture != null ? 0 : 1);
             chip.BorderBrush = rim;
             chip.Background = picture != null ? StripFill : fill;
             strip.Background = null;
             strip.VerticalAlignment = picture != null ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
-            strip.Margin = picture != null ? new Thickness(1, 0, 1, 3) : default;
-            strip.Height = picture != null ? 15 : double.NaN;
+            strip.Margin = picture != null ? new Thickness(0, 0, 0, 2) : default;
+            strip.Height = picture != null ? 11 : double.NaN;
             strip.CornerRadius = new CornerRadius(picture != null ? 3 : 0);
-            left.FontSize = picture != null ? 11.5 : 11.5;
+            left.FontSize = picture != null ? 9.5 : 11.5;
             drain.Background = rim;
             var rest = aura.Left(now);
             left.Text = Countdown(rest);

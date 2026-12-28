@@ -606,9 +606,14 @@ public sealed class Engine
 
 public enum AuraSource { You, Ally, Enemy }
 
-/// <summary>A timed effect on you. The game sends no name for it, only who cast it and how long
-/// it lasts.</summary>
+/// <summary>A timed effect on you: who cast it, how long it lasts, and its name from the toolkit's
+/// list of the game's effects.</summary>
 public sealed record Aura(int Instance, uint Effect, int Caster, AuraSource Source, string CasterName, TimeSpan Length, DateTimeOffset Ends)
 {
+    /// <summary>Its name in the game, when the toolkit's list has it.</summary>
+    public string? Name => GameNames.Effect(Effect)?.Name;
+    /// <summary>What it does, in the game's words.</summary>
+    public string? Summary => GameNames.Effect(Effect)?.Summary;
+
     public TimeSpan Left(DateTimeOffset now) => Ends - now > TimeSpan.Zero ? Ends - now : TimeSpan.Zero;
 }

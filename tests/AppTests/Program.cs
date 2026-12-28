@@ -88,6 +88,18 @@ Check(Text(hub).Contains("DPS Meter") && Text(hub).Contains("Pet Tracker") && Te
 Check(Text(hub).Contains("Server Ping") && Text(hub).Contains("Mini-map"), "the ping overlay and the mini-map have switches");
 Check(Text(hub).Contains("Today at a glance") && Text(hub).Contains("Next up") && Text(hub).Contains("No fight saved yet"), "the main window opens on Home, honest about what it hasn't seen");
 Check(Text(hub).Contains("Over the game") && Text(hub).Contains("Fade when idle") && Text(hub).Contains("Lock"), "Home has the card for every overlay at once");
+Check(Text(hub).Contains("Monitor") && Text(hub).Contains("Where each was put"), "the card picks which monitor the overlays sit on");
+{
+    // From a 2560x1440 screen to a 1920x1080 one to its right: corners stay corners, the middle stays the middle.
+    var big = new PixelRect(0, 0, 2560, 1440);
+    var small = new PixelRect(2560, 0, 1920, 1080);
+    var size = new PixelSize(300, 200);
+    Check(HubWindow.Carry(new PixelPoint(2260, 0), size, big, small) == new PixelPoint(4180, 0)
+        && HubWindow.Carry(new PixelPoint(0, 1240), size, big, small) == new PixelPoint(2560, 880)
+        && HubWindow.Carry(new PixelPoint(1130, 620), size, big, small) == new PixelPoint(3370, 440),
+        "moving to another monitor keeps each overlay in the same place on it");
+    Check(HubWindow.Carry(new PixelPoint(2260, 1240), size, small, big) is var back && back.X <= 2560 - 300 && back.Y <= 1440 - 200, "an overlay never lands off the screen");
+}
 Check(HubWindow.Faded(100, 15, TimeSpan.FromMinutes(5), false, false) == 1 && HubWindow.Faded(40, 15, TimeSpan.FromSeconds(5), false, false) == 1
     && Math.Abs(HubWindow.Faded(40, 15, TimeSpan.FromSeconds(20), false, false) - 0.4) < 1e-9 && HubWindow.Faded(40, 15, TimeSpan.FromSeconds(20), true, false) == 1
     && HubWindow.Faded(40, 15, TimeSpan.FromSeconds(20), false, true) == 1, "overlays fade only when idle long enough, and come back when pointed at or arranged");
@@ -1161,6 +1173,22 @@ Check(Math.Abs(centreX - 0.5) < 1e-9 && Math.Abs(centreY - 0.5) < 1e-9, "Abyss m
     Check(AuraIcons.For(picks, 12_000_151) == "debuffs/bleed" && AuraIcons.For(picks, 114_000_455) == "buffs/gold/food" && AuraIcons.For(picks, 118_000_071) == null, "an effect's icon, or its family's");
     Check(AuraIcons.Words("buffs/gold/attack-up") == "Attack up" && AuraIcons.All(true).First().StartsWith("debuffs/") && AuraIcons.All(false).First().StartsWith("buffs/"), "icon words, and debuffs offered first for an enemy's");
     Check(AuraIcons.All(false).All(k => AuraIcons.Picture(k) != null), "every icon ships with the toolkit");
+    // The game closing: overlays go after a few seconds without it, and come back with it.
+    {
+        var gameWatch = new GameWatch(lookForWindow: false);
+        var t0 = DateTimeOffset.UtcNow;
+        Check(!gameWatch.Check(false, t0) && gameWatch.Check(true, t0.AddSeconds(1)) && gameWatch.Check(false, t0.AddSeconds(3)) && !gameWatch.Check(false, t0.AddSeconds(6)) && gameWatch.Check(true, t0.AddSeconds(7)),
+            "the game counts as closed a few seconds after it's gone, and open again when it's back");
+        Check(new HubSettings().HideWhenClosed, "overlays hide while the game is closed, unless turned off");
+    }
+
+    // Names from the game's own text, and the icon each gets from them.
+    string? Guessed(uint id, ArnoA2.Meter.AuraSource from) => ArnoA2.Meter.GameNames.Effect(id) is { } e ? AuraIcons.Guess(e.Name, e.Summary, from) : null;
+    Check(ArnoA2.Meter.GameNames.Effect(22_101_031) is { Name: "Speed Scroll" } && ArnoA2.Meter.GameNames.Effect(12_000_151)?.Name == "Bleed" && ArnoA2.Meter.GameNames.Effect(22_101_039)?.Name == "Speed Scroll", "effect names, and a close id finds its family's");
+    Check(Guessed(22_101_031, ArnoA2.Meter.AuraSource.You) == "buffs/gold/run-speed" && Guessed(22_101_051, ArnoA2.Meter.AuraSource.You) == "buffs/gold/attack-speed"
+        && Guessed(22_104_031, ArnoA2.Meter.AuraSource.You) == "buffs/gold/hp-up" && Guessed(20_111_011, ArnoA2.Meter.AuraSource.You) == "buffs/gold/potion"
+        && Guessed(12_000_151, ArnoA2.Meter.AuraSource.Enemy) == "debuffs/bleed" && Guessed(117_800_072, ArnoA2.Meter.AuraSource.You) == "buffs/cyan/attack-up"
+        && Guessed(100_200_001, ArnoA2.Meter.AuraSource.Ally) == "buffs/green/defence-up" && Guessed(114_000_401, ArnoA2.Meter.AuraSource.You) == "buffs/cyan/attack-speed", "each effect gets an icon from what it does: scrolls gold, your skills cyan, others' green, an enemy's red");
     var iconBars = new BarsWindow(auraState, new BarSettings { Icons = picks }, () => { });
     iconBars.Show();
     Save(iconBars, "bars-timers-icons.png");
@@ -1168,7 +1196,7 @@ Check(Math.Abs(centreX - 0.5) < 1e-9 && Math.Abs(centreY - 0.5) < 1e-9, "Abyss m
     var pickerHost = new Window { Width = 760, Height = 1500, Background = Navy.Background, Content = new ScrollViewer { Content = new BarsSettingsPanel(new BarSettings { Icons = picks }, () => { }, auraState) } };
     pickerHost.Show();
     Save(pickerHost, "bars-icon-picker.png");
-    Check(Text(pickerHost).Contains("Bleed") && Text(pickerHost).Contains("No icon yet") && Text(pickerHost).Contains("From you"), "the picker lists what's on you with its icon");
+    Check(Text(pickerHost).Contains("Bleed") && Text(pickerHost).Contains("Deals Bleed Damage") && Text(pickerHost).Contains("Icon chosen for you") && Text(pickerHost).Contains("From you"), "the picker lists what's on you by name, with its icon");
     pickerHost.Close();
 }
 
@@ -1206,6 +1234,8 @@ Check(Math.Abs(centreX - 0.5) < 1e-9 && Math.Abs(centreY - 0.5) < 1e-9, "Abyss m
     string hubFolder = Path.GetDirectoryName(store.Folder)!;
     File.Delete(Path.Combine(hubFolder, "character.json"));
     File.Delete(Path.Combine(hubFolder, "characters.json"));
+    if (Directory.Exists(Path.Combine(hubFolder, "sheets")))
+        Directory.Delete(Path.Combine(hubFolder, "sheets"), recursive: true);
 
     // The characters you've played: time counted per day, the bag's totals kept as last seen.
     var book = new CharacterBook();
@@ -1218,6 +1248,7 @@ Check(Math.Abs(centreX - 0.5) < 1e-9 && Math.Abs(centreY - 0.5) < 1e-9, "Abyss m
     Check(book.Entries.Count == 2 && book.Recent[0].Server == 2316, "the same name on another server is another character, and the latest played comes first");
     var fresh = HubSettings.Load(hubFolder);
     fresh.MyCharacter = null;
+    fresh.MyCharacters.Clear();
     fresh.Save(hubFolder);
     var charHub = new HubWindow(state, maps) { Armory = client };
     charHub.Show();
@@ -1247,6 +1278,25 @@ Check(Math.Abs(centreX - 0.5) < 1e-9 && Math.Abs(centreY - 0.5) < 1e-9, "Abyss m
     Save(charHub, "character-list.png");
     page = Text(charHub);
     Check(page.Contains("Your characters") && page.Contains("Altie") && page.Contains("12,345,678") && page.Contains("1 h 35 m") && page.Contains("Yesterday"), "My Character lists every character you've played");
+    Check(charHub.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault() is { ItemCount: 2 }, "a dropdown switches between your characters");
+
+    // Each character keeps its own lookup: switching shows that one's, and back again needs no new lookup.
+    async Task Settle()
+    {
+        await charHub.Looking;
+        for (int i = 0; i < 5; i++)
+            Dispatcher.UIThread.RunJobs();
+    }
+
+    charHub.ShowCharacter("Testa", 2301, PlayerClass.Cleric);
+    await Settle();
+    Check(site.Urls.Any(u => u.Contains("/api/character/info?") && u.Contains("serverId=2301")), "another character of the same name is looked up on its own server");
+    Check(ArnoA2.App.Armory.ArmoryClient.LoadSaved(hubFolder, "Testa", 2301) is { Who.ServerId: 2301 } && ArnoA2.App.Armory.ArmoryClient.LoadSaved(hubFolder, "Testa", 2316) is { Who.ServerId: 2316 }, "each character's lookup is kept apart");
+    int asked = site.Urls.Count;
+    charHub.ShowCharacter("Testa", 2316, PlayerClass.Gladiator);
+    await Settle();
+    Check(site.Urls.Count == asked && Text(charHub).Contains("Kromede (EU)"), "switching back shows that character's sheet at once, without asking the site again");
+    Check(HubSettings.Load(hubFolder).MyCharacters.Count == 2, "every character found is remembered for next time");
     charHub.Close();
 }
 

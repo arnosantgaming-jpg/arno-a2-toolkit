@@ -1,3 +1,4 @@
+using Avalonia.Platform;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -90,7 +91,9 @@ public sealed partial class HubWindow
         left.Children.Add(Line("Fade after", "Seconds without a hit before they fade.",
             Slider(saved.IdleSeconds, 5, 60, 5, v => $"{v} s", v => Remember(s => s.IdleSeconds = v))));
         right.Children.Add(Line("Hide in game menus", "Steps aside while the bag, map or another menu is open.", Toggle(() => saved.HideInMenus, () => Remember(s => s.HideInMenus = !s.HideInMenus), "Hide overlays while a game menu is open")));
+        right.Children.Add(Line("Hide when the game is closed", "Back when you start it.", Toggle(() => saved.HideWhenClosed, () => Remember(s => s.HideWhenClosed = !s.HideWhenClosed), "Hide overlays while AION 2 isn't running")));
         right.Children.Add(Line("Only while in game", "Waits until you're in the world.", Toggle(() => saved.InGameOnly, () => Remember(s => s.InGameOnly = !s.InGameOnly), "Show overlays only once you're in game")));
+        right.Children.Add(Line("Monitor", "Moves every overlay to that screen, each in the same place on it.", MonitorPicker()));
         right.Children.Add(Line("Place them", "Outline and drag every open overlay; they snap to each other.", Button(arranger.On ? "Done" : "Arrange", Arrange, "Arrange the open overlays")));
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 28 };
@@ -98,5 +101,93 @@ public sealed partial class HubWindow
         Grid.SetColumn(right, 1);
         grid.Children.Add(right);
         return HomeCard("Over the game", grid);
+    }
+}
+
+public sealed partial class HubWindow
+{
+    // Overlays already checked against the chosen monitor, so one you then drag elsewhere stays.
+    readonly HashSet<Window> carried = new();
+
+    /// <summary>Where a window of <paramref name="size"/> at <paramref name="at"/> on one screen
+    /// goes on another: the same share of the free space across and down, so one at an edge or
+    /// corner stays there, one in the middle stays in the middle.</summary>
+    public static PixelPoint Carry(PixelPoint at, PixelSize size, PixelRect from, PixelRect to)
+    {
+        static int Along(int at, int size, int fromStart, int fromLength, int toStart, int toLength)
+        {
+            int freeFrom = Math.Max(1, fromLength - size), freeTo = Math.Max(0, toLength - size);
+            double share = Math.Clamp((at - fromStart) / (double)freeFrom, 0, 1);
+            return toStart + (int)Math.Round(share * freeTo);
+        }
+
+        return new PixelPoint(Along(at.X, size.Width, from.X, from.Width, to.X, to.Width), Along(at.Y, size.Height, from.Y, from.Height, to.Y, to.Height));
+    }
+
+    static string Key(PixelRect r) => $"{r.X},{r.Y},{r.Width},{r.Height}";
+
+    /// <summary>The monitor overlays are kept on, or null to leave each where it was put.</summary>
+    Screen? OverlayScreen() => saved.OverlayScreen is { } key ? Screens.All.FirstOrDefault(s => Key(s.Bounds) == key) : null;
+
+    // Carries an overlay to the chosen monitor if it's on another one.
+    void Carry(Window window, Screen target)
+    {
+        bool hidden = stepped.TryGetValue(window, out var at);
+        if (!hidden)
+            at = window.Position;
+        var from = Screens.ScreenFromPoint(at) ?? Screens.ScreenFromWindow(window);
+        if (from == null || Key(from.Bounds) == Key(target.Bounds))
+            return;
+        var size = new PixelSize((int)(window.Bounds.Width * from.Scaling), (int)(window.Bounds.Height * from.Scaling));
+        var place = Carry(at, size, from.WorkingArea, target.WorkingArea);
+        if (hidden)
+            stepped[window] = place;
+        else
+            window.Position = place;
+    }
+
+    /// <summary>Moves every overlay to <paramref name="target"/> (null: leave them be).</summary>
+    public void KeepOverlaysOn(Screen? target)
+    {
+        Remember(s => s.OverlayScreen = target is null ? null : Key(target.Bounds));
+        carried.Clear();
+        if (target != null)
+            CarryNew();
+    }
+
+    // Run with the overlay checks: one opened since goes to the chosen monitor.
+    void CarryNew()
+    {
+        if (OverlayScreen() is not { } target)
+            return;
+        foreach (var window in ArrangedWindows().Where(w => w.IsVisible || stepped.ContainsKey(w)).ToList())
+            if (carried.Add(window))
+                Carry(window, target);
+        carried.RemoveWhere(w => !w.IsVisible && !stepped.ContainsKey(w));
+    }
+
+    Control MonitorPicker()
+    {
+        var all = Screens.All;
+        var box = new ComboBox { MinWidth = 190, VerticalAlignment = VerticalAlignment.Center, IsEnabled = all.Count > 1 };
+        box.Items.Add(new ComboBoxItem { Content = "Where each was put", Tag = null });
+        int chosen = 0;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var s = all[i];
+            string name = $"Monitor {i + 1} · {s.Bounds.Width}×{s.Bounds.Height}" + (s.IsPrimary ? " (main)" : "");
+            box.Items.Add(new ComboBoxItem { Content = name, Tag = s });
+            if (saved.OverlayScreen == Key(s.Bounds))
+                chosen = i + 1;
+        }
+
+        box.SelectedIndex = chosen;
+        box.SelectionChanged += (_, _) =>
+        {
+            if (box.SelectedItem is ComboBoxItem item)
+                KeepOverlaysOn(item.Tag as Screen);
+        };
+        ToolTip.SetTip(box, all.Count > 1 ? "Move every overlay to this monitor, each in the same place on it" : "Only one monitor is connected");
+        return box;
     }
 }

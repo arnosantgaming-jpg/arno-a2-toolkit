@@ -20,7 +20,9 @@ right-click menu, or `arno-a2-toolkit --lock` for a shortcut), **Fade when idle*
 while without a hit and brings one back when you point at it, and the menu and in-game hiding switches. **My Character** shows your stats, equipped
 gear (enchant levels and breakthroughs), pet, wings and Daevanion boards from the official AION 2 site's
 Character Search, which can lag behind the game; looking up sends only your character's name there. If
-several characters share your name, it asks which is yours and remembers. Above it, **Your characters**
+several characters share your name, it asks which is yours and remembers. Each character keeps its own
+lookup: the page follows whoever you log in as, and a dropdown at the top switches between all your
+characters. Above it, **Your characters**
 lists every character you've played while the toolkit was running: server, level and combat power (from
 the site when looked up), Kinah and Abyss Points as last seen in your bag, and time played today and in
 all; pick one to look it up. The **Tools** page lists every tool
@@ -67,15 +69,17 @@ works on Linux only for now.
 anywhere, with a pale strip that shows how much a hit took and a blue part for a shield on you
 (such as a Templar's Nezekan's Shield), with what it has left. The game sends each value only when it
 changes, so a bar shows full, without numbers, until its first change. They dim when you've done nothing for a moment;
-Under them, **buff and debuff timers** count down each timed effect on you: red from an enemy, cyan
-your own, green from someone else (All, Debuffs only, or Off). The game doesn't send effect names, so
-you pick an icon for each one on the HP and Mana page (the toolkit's own set, buffs in gold, cyan or
-green and debuffs in red), and its timer shows it from then on. their page in the main window sets size, colours and text. On KDE, System Settings → Shortcuts can give **Show or
+Under them, **buff and debuff timers** count down each timed effect on you, each with
+its icon (the toolkit's own set: red for an enemy's, gold for scrolls, food and potions, cyan your own
+skills, green someone else's), chosen from the effect's name and what it does in the game's own text;
+the HP and Mana page lists what's on you by name, and Change icon picks another. All, Debuffs only, or Off. their page in the main window sets size, colours and text. On KDE, System Settings → Shortcuts can give **Show or
 hide HP bars** a key. With **Hide in game menus** on (Settings), every overlay but alerts and subtitles
 steps aside while a game menu is open, seen from the close X or back arrow in the game's top-right
 corner, and lets clicks through to the game while hidden. With **Only while in game** on, overlays
 wait until the toolkit sees your character or the game world around you (players, monsters, hits),
-so they also show when the toolkit starts after you've logged in. The status bar says why overlays
+so they also show when the toolkit starts after you've logged in. **Monitor** moves every overlay to another screen, each in the same place on it (a corner stays a
+corner), and overlays opened later go there too; **Where each was put** leaves them be. With **Hide when the game is closed** on (the default),
+overlays go away a few seconds after the AION2 window closes and come back when you start the game. The status bar says why overlays
 are hidden. Both were tested on Linux only so far.
 
 Built on Linux (CachyOS, KDE Wayland), where the game runs through Steam and Proton. The

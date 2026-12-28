@@ -26,6 +26,10 @@ public sealed partial class HubWindow
     string? armoryError;
     bool looking;
     string? typedName;
+    // A character picked from the list: its server and class tell same-named ones apart.
+    int? typedServer;
+    PlayerClass? typedClass;
+    string? gameCharacter;
 
     CharacterBook? book;
     DateTimeOffset bookSaved;
@@ -40,6 +44,14 @@ public sealed partial class HubWindow
             return;
         var now = DateTimeOffset.Now;
         Characters.Played(name, app.Meter.Server, app.Meter.LocalClass, app.Meter.Session.Total(930100031), app.Meter.Session.Total(930100003), now, clock.Interval);
+        // Logging in or switching character: the page follows to the one you're on now.
+        if (gameCharacter != name)
+        {
+            gameCharacter = name;
+            (typedName, typedServer, typedClass) = (null, null, null);
+            if (opened == CharacterPage)
+                ShowCharacter();
+        }
         if (now - bookSaved > TimeSpan.FromSeconds(30))
         {
             Characters.Save(folder);
@@ -68,19 +80,44 @@ public sealed partial class HubWindow
     /// <summary>Your character's name: from the game, else the one set in the meter.</summary>
     string? MyName => app.Meter.Character ?? app.Meter.Settings.Character;
 
+    // The character the page is about: one you picked, else the one you're playing, else the
+    // last one known.
+    (string? Name, int? Server, PlayerClass? Class) Shown() => typedName != null ? (typedName, typedServer, typedClass)
+        : app.Meter.Character is { } playing ? (playing, app.Meter.Server, app.Meter.LocalClass)
+        : (MyName ?? saved.MyCharacter?.Name, saved.MyCharacter?.ServerId, saved.MyCharacter?.Class);
+
+    static bool Same(Found who, string name, int? server) => string.Equals(who.Name, name, StringComparison.OrdinalIgnoreCase) && (server == null || who.ServerId == server);
+
+    /// <summary>The lookup the page last started, for tests to wait on.</summary>
+    public Task Looking { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Shows one of your characters on My Character; null goes back to the one you're playing.</summary>
+    public void ShowCharacter(string? name, int? server = null, PlayerClass? job = null)
+    {
+        (typedName, typedServer, typedClass) = (name, server, job);
+        ShowCharacter();
+    }
+
     void ShowCharacter()
     {
-        if (!sheetLoaded)
-            (sheetSaved, sheetLoaded) = (ArmoryClient.LoadSaved(folder), true);
+        var (shownName, shownServer, _) = Shown();
+        if (!sheetLoaded || shownName != null && (sheetSaved == null || !Same(sheetSaved.Who, shownName, shownServer)))
+        {
+            // That character's own last lookup, shown at once; looked up again below if it's old.
+            sheetSaved = shownName != null ? ArmoryClient.LoadSaved(folder, shownName, shownServer) : ArmoryClient.LoadSaved(folder);
+            sheetLoaded = true;
+            if (!looking)
+                (choices, armoryError) = (null, null);
+        }
         opened = CharacterPage;
         toolsView.IsVisible = false;
         pageView.IsVisible = true;
         pageView.Child = new ScrollViewer { Content = CharacterView() };
         Mark();
-        string? name = typedName ?? MyName;
-        bool stale = sheetSaved == null || DateTimeOffset.Now - sheetSaved.Fetched > LookAgain || name != null && !string.Equals(sheetSaved.Who.Name, name, StringComparison.OrdinalIgnoreCase);
+        string? name = shownName;
+        bool stale = sheetSaved == null || DateTimeOffset.Now - sheetSaved.Fetched > LookAgain || name != null && !Same(sheetSaved.Who, name, shownServer);
         if (!looking && choices == null && armoryError == null && name != null && stale)
-            _ = LookUp(name);
+            Looking = LookUp(name);
     }
 
     /// <summary>Looks the character up: <paramref name="who"/> if given, else the one chosen
@@ -93,11 +130,13 @@ public sealed partial class HubWindow
         Redraw();
         try
         {
-            who ??= choose ? null : saved.MyCharacter is { } chosen && string.Equals(chosen.Name, name, StringComparison.OrdinalIgnoreCase) ? chosen : null;
+            var (_, server, job) = string.Equals(Shown().Name, name, StringComparison.OrdinalIgnoreCase) ? Shown() : (name, null, null);
+            who ??= choose ? null : saved.MyCharacters.FirstOrDefault(c => Same(c, name, server))
+                ?? (saved.MyCharacter is { } chosen && Same(chosen, name, server) ? chosen : null);
             if (who == null)
             {
                 var all = await Armory.Find(name);
-                who = choose ? null : ArmoryClient.Pick(all, app.Meter.Character == null ? null : app.Meter.LocalClass, app.Meter.Server);
+                who = choose ? null : ArmoryClient.Pick(all, job, server);
                 if (who == null)
                 {
                     choices = all;
@@ -111,7 +150,14 @@ public sealed partial class HubWindow
             sheetSaved = got;
             ArmoryClient.Keep(folder, got);
             Looked(got);
-            Remember(s => s.MyCharacter = who);
+            Remember(s =>
+            {
+                s.MyCharacter = who;
+                s.MyCharacters.RemoveAll(c => Same(c, who.Name, who.ServerId));
+                s.MyCharacters.Add(who);
+            });
+            if (typedName != null)
+                (typedName, typedServer, typedClass) = (who.Name, who.ServerId, who.Class);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
         {
@@ -133,7 +179,7 @@ public sealed partial class HubWindow
     Control CharacterView()
     {
         var page = new StackPanel { Spacing = 14, Margin = new Thickness(28, 22, 28, 24), MaxWidth = 980, HorizontalAlignment = HorizontalAlignment.Left };
-        string? name = typedName ?? MyName ?? sheetSaved?.Who.Name;
+        string? name = Shown().Name ?? sheetSaved?.Who.Name;
         var head = new DockPanel();
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         if (sheetSaved is { } shown)
@@ -143,6 +189,12 @@ public sealed partial class HubWindow
         DockPanel.SetDock(actions, Dock.Right);
         head.Children.Add(actions);
         head.Children.Add(new StackPanel { Children = { Text("My Character", 24, Navy.Text, FontWeight.Bold), Text("Your stats and gear, from the official AION 2 site.", 12.5, Navy.Text2) } });
+        if (Picker() is { } picker)
+        {
+            DockPanel.SetDock(picker, Dock.Right);
+            picker.Margin = new Thickness(0, 0, 10, 0);
+            head.Children.Insert(1, picker);
+        }
         page.Children.Add(head);
         if (Characters.Entries.Count > 0)
             page.Children.Add(CharactersCard());
@@ -186,6 +238,39 @@ public sealed partial class HubWindow
         return page;
     }
 
+    // Every character you have, to switch the page between them. The one you log in as is picked
+    // for you; one looked up by name joins the list too.
+    ComboBox? Picker()
+    {
+        var all = Characters.Recent;
+        if (all.Count == 0)
+            return null;
+        var (name, server, _) = Shown();
+        var box = new ComboBox { MinWidth = 210, VerticalAlignment = VerticalAlignment.Center };
+        int chosen = -1;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var c = all[i];
+            box.Items.Add(new ComboBoxItem { Tag = c, Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children =
+            {
+                ArnoA2.App.Dps.Ui.Logo(c.Class, 18),
+                Text(c.Name, 13, Navy.Text, FontWeight.SemiBold),
+                Text(c.ServerName ?? (c.Server is int id ? $"Server {id}" : ""), 11.5, Navy.Muted)
+            } } });
+            if (name != null && string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase) && (server == null || c.Server == null || c.Server == server) && chosen < 0)
+                chosen = i;
+        }
+
+        box.SelectedIndex = chosen;
+        box.SelectionChanged += (_, _) =>
+        {
+            if (box.SelectedItem is ComboBoxItem { Tag: CharacterEntry c })
+                Dispatcher.UIThread.Post(() => ShowCharacter(c.Name, c.Server, c.Class));
+        };
+        ToolTip.SetTip(box, "Switch between your characters. The one you log in as is picked for you.");
+        return box;
+    }
+
     // Every character you've played: where, what the site last said, what's in the bag and how
     // long you've played. Picking one looks it up below.
     Control CharactersCard()
@@ -227,8 +312,7 @@ public sealed partial class HubWindow
             bool you = c.Name == MyName && (app.Meter.Server == null || c.Server == null || c.Server == app.Meter.Server);
             var band = Hot(new Border { CornerRadius = new CornerRadius(6), Background = you ? Navy.AccentSoft : Brushes.Transparent, Margin = new Thickness(-8, 1) }, () =>
             {
-                typedName = c.Name;
-                _ = LookUp(c.Name, choose: true);
+                ShowCharacter(c.Name, c.Server, c.Class);
             }, "Look " + c.Name + " up on the official site");
             Grid.SetColumnSpan(band, heads.Length);
             Cell(band, r, 0);
@@ -274,7 +358,7 @@ public sealed partial class HubWindow
         {
             if (string.IsNullOrWhiteSpace(box.Text))
                 return;
-            typedName = box.Text.Trim();
+            (typedName, typedServer, typedClass) = (box.Text.Trim(), null, null);
             _ = LookUp(typedName, choose: false);
         }
 

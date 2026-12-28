@@ -184,6 +184,29 @@ public sealed class ArmoryClient
 
     static int? Int(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n) ? n : null;
 
+    static string SheetFile(string folder, string name, int server) => Path.Combine(folder, "sheets", $"{server}-{Uri.EscapeDataString(name.ToLowerInvariant())}.json");
+
+    /// <summary>The last lookup of a character, by name and, when known, server; or null.</summary>
+    public static Saved? LoadSaved(string folder, string name, int? server)
+    {
+        try
+        {
+            string dir = Path.Combine(folder, "sheets");
+            var found = Directory.Exists(dir)
+                ? Directory.GetFiles(dir, "*-" + Uri.EscapeDataString(name.ToLowerInvariant()) + ".json")
+                    .Select(f => JsonSerializer.Deserialize<Saved>(File.ReadAllText(f)))
+                    .Where(s => s != null && string.Equals(s.Who.Name, name, StringComparison.OrdinalIgnoreCase) && (server == null || s.Who.ServerId == server))
+                    .OrderByDescending(s => s!.Fetched).FirstOrDefault()
+                : null;
+            // A lookup from before sheets were kept per character.
+            return found ?? (LoadSaved(folder) is { } old && string.Equals(old.Who.Name, name, StringComparison.OrdinalIgnoreCase) && (server == null || old.Who.ServerId == server) ? old : null);
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The last lookup, or null.</summary>
     public static Saved? LoadSaved(string folder)
     {
@@ -202,8 +225,9 @@ public sealed class ArmoryClient
     {
         try
         {
-            Directory.CreateDirectory(folder);
+            Directory.CreateDirectory(Path.Combine(folder, "sheets"));
             File.WriteAllText(Path.Combine(folder, "character.json"), JsonSerializer.Serialize(saved));
+            File.WriteAllText(SheetFile(folder, saved.Who.Name, saved.Who.ServerId), JsonSerializer.Serialize(saved));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

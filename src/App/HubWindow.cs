@@ -27,6 +27,10 @@ public sealed class HubSettings
     public bool Restore { get; set; } = true;
     public bool HideInMenus { get; set; } = true;
     public bool InGameOnly { get; set; } = true;
+    /// <summary>Overlays hide while the game isn't running.</summary>
+    public bool HideWhenClosed { get; set; } = true;
+    /// <summary>The monitor overlays are kept on (its bounds), or null to leave each where it was put.</summary>
+    public string? OverlayScreen { get; set; }
     /// <summary>Clicks go through every overlay to the game.</summary>
     public bool Locked { get; set; }
     /// <summary>How visible overlays stay while nothing is fought, in percent; 100 is no fading.</summary>
@@ -55,6 +59,8 @@ public sealed class HubSettings
     public GearSettings Gear { get; set; } = new();
     /// <summary>Which character on the official site is you, once found or picked.</summary>
     public ArnoA2.App.Armory.Found? MyCharacter { get; set; }
+    /// <summary>Each of your characters as the official site knows it, once chosen or found.</summary>
+    public List<ArnoA2.App.Armory.Found> MyCharacters { get; set; } = new();
     public bool Subtitles { get; set; }
     public SubtitleSettings SubtitleLook { get; set; } = new();
 
@@ -103,6 +109,8 @@ public sealed partial class HubWindow : Window
     readonly HubSettings saved;
     readonly Stopwatch session = new();
     readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1) };
+    /// <summary>Watches for the game being open; tests swap in one that only reads the capture.</summary>
+    public GameWatch Game { get; set; } = new();
     readonly List<Tool> tools = new();
     readonly List<ToolRow> rows = new();
     readonly List<(Border Chip, TextBlock Word, Func<bool> On)> toggles = new();
@@ -224,6 +232,7 @@ public sealed partial class HubWindow : Window
         app.Engine.Decoded += GearSeen;
         clock.Tick += (_, _) =>
         {
+            Game.Check(app.CaptureStatus.StartsWith("Capturing", StringComparison.Ordinal), DateTimeOffset.UtcNow);
             TrackCharacter();
             Refresh();
             EventCheck();
@@ -235,6 +244,7 @@ public sealed partial class HubWindow : Window
         menuCheck.Tick += (_, _) =>
         {
             HideOverlays(!arranger.On && HiddenWhy() != null);
+            CarryNew();
             arranger.Refresh();
             OverGame();
         };
@@ -269,6 +279,7 @@ public sealed partial class HubWindow : Window
         Closing += (_, _) => closing = true;
         Closed += (_, _) =>
         {
+            Game.Dispose();
             book?.Save(folder);
             app.Changed -= Refresh;
             app.CubeSeen -= CubeAlert;
@@ -779,6 +790,7 @@ public sealed partial class HubWindow : Window
         });
         Setting("Reopen tools at start", "Bring back the overlays that were open last time.", () => saved.Restore, () => Remember(s => s.Restore = !s.Restore));
         Setting("Hide in game menus", "Step overlays out of the way while a game menu covers the screen.", () => saved.HideInMenus, () => Remember(s => s.HideInMenus = !s.HideInMenus));
+        Setting("Hide when the game is closed", "Overlays go away when you close AION 2 and come back when you start it.", () => saved.HideWhenClosed, () => Remember(s => s.HideWhenClosed = !s.HideWhenClosed));
         Setting("Only while in game", "Show overlays only once you're in the world: your character found, or players and monsters around you.", () => saved.InGameOnly, () => Remember(s => s.InGameOnly = !s.InGameOnly));
         Setting("Check for updates at start", "Asks GitHub for the newest version number; nothing about you is sent.", () => saved.CheckUpdates, () => Remember(s => s.CheckUpdates = !s.CheckUpdates));
         Refresh();
@@ -901,7 +913,7 @@ public sealed partial class HubWindow : Window
     }
 
     /// <summary>Why the overlays are stepped aside right now, or null when they show.</summary>
-    string? HiddenWhy() => menus?.Open == true ? "a game menu is open" : saved.InGameOnly && !app.Meter.InWorld ? "waiting until you're in game" : null;
+    string? HiddenWhy() => saved.HideWhenClosed && !Game.Open ? "the game is closed" : menus?.Open == true ? "a game menu is open" : saved.InGameOnly && !app.Meter.InWorld ? "waiting until you're in game" : null;
 
     // What Arrange overlays moves: the overlays and the subtitles.
     static IEnumerable<Window> ArrangedWindows() =>
