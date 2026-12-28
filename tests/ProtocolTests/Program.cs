@@ -161,7 +161,9 @@ List<Frame> Split(params byte[][] chunks)
     Check(Decode(0x1A, 0x37, Cat(Var(5), new byte[2], F32(-1234f), F32(5678f))) is EntityMoved { Entity: 5, Y: 5678f }, "entity moved");
 
     var effect = Decode(0x2A, 0x38, Cat(Var(900), new byte[] { 1, 0 }, Var(33), BitConverter.GetBytes(12_000_000u), new byte[16], Var(4242), new byte[3], F32(-80496f), F32(-60666f), F32(120f)));
-    Check(effect is EffectCast { Caster: 4242, X: -80496f }, "effect with caster place");
+    Check(effect is EffectCast { Caster: 4242, X: -80496f, Instance: 33, Effect: 12_000_000u, Length: null }, "effect with caster place");
+    var timed = Decode(0x2A, 0x38, Cat(Var(900), new byte[] { 1, 0 }, Var(33), BitConverter.GetBytes(12_000_151u), BitConverter.GetBytes(20_000UL), new byte[8], Var(4242), new byte[3], F32(0f), F32(0f), F32(0f)));
+    Check(timed is EffectCast { Effect: 12_000_151u, Length.TotalSeconds: 20 } cast && float.IsNaN(cast.X), "a timed effect's length, kept even without the caster's place");
 
     Check(Decode(0x00, 0x8D, Cat(Var(4242), new byte[6])) is SelfHint { Entity: 4242 }, "self hint");
     Check(Decode(0x54, 0x36, Convert.FromHexString("F64D01")) is CombatMode { Entity: 9974, Pvp: true } && Decode(0x54, 0x36, Convert.FromHexString("F64D00")) is CombatMode { Pvp: false } && Decode(0x54, 0x36, Convert.FromHexString("F64D02")) is null, "switching to PvP or PvE mode");

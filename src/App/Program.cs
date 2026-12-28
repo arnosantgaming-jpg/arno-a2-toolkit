@@ -33,6 +33,8 @@ internal static class Program
         {
             if (args.Contains(Remote.ToggleBars))
                 return Remote.Send(Remote.ToggleBars) ? 0 : 1;
+            if (args.Contains(Remote.Lock))
+                return Remote.Send(Remote.Lock) ? 0 : 1;
             Console.Error.WriteLine("Arno's A2 Toolkit is already running.");
             return 0;
         }
@@ -77,6 +79,8 @@ public sealed class App : Application
                 {
                     if (command == Remote.ToggleBars)
                         Avalonia.Threading.Dispatcher.UIThread.Post(hub.ToggleBars);
+                    else if (command == Remote.Lock)
+                        Avalonia.Threading.Dispatcher.UIThread.Post(hub.ToggleLock);
                 });
                 hub.Closed += (_, _) => remote.Dispose();
             }

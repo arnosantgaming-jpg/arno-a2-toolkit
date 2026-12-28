@@ -70,6 +70,16 @@ public ref struct Reader(ReadOnlySpan<byte> data)
         return true;
     }
 
+    public bool U64(out ulong value)
+    {
+        value = 0;
+        if (Remaining < 8)
+            return false;
+        value = BinaryPrimitives.ReadUInt64LittleEndian(data[Position..]);
+        Position += 8;
+        return true;
+    }
+
     public bool I64(out long value)
     {
         value = 0;

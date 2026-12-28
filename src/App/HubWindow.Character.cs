@@ -27,6 +27,44 @@ public sealed partial class HubWindow
     bool looking;
     string? typedName;
 
+    CharacterBook? book;
+    DateTimeOffset bookSaved;
+
+    /// <summary>Every character you've played, kept in characters.json.</summary>
+    public CharacterBook Characters => book ??= CharacterBook.Load(folder);
+
+    // Each second in game counts for the character you're on; saved every half minute.
+    void TrackCharacter()
+    {
+        if (app.Meter.Character is not { } name || app.Meter.LocalEntity == null || !app.Meter.InWorld)
+            return;
+        var now = DateTimeOffset.Now;
+        Characters.Played(name, app.Meter.Server, app.Meter.LocalClass, app.Meter.Session.Total(930100031), app.Meter.Session.Total(930100003), now, clock.Interval);
+        if (now - bookSaved > TimeSpan.FromSeconds(30))
+        {
+            Characters.Save(folder);
+            bookSaved = now;
+        }
+    }
+
+    // What the official site says goes with the character it's about.
+    void Looked(Saved got)
+    {
+        try
+        {
+            var sheet = ArmoryClient.ParseSheet(got.Info, got.Equipment);
+            var entry = Characters.Get(got.Who.Name, got.Who.ServerId);
+            (entry.ServerName, entry.Level, entry.Power) = (got.Who.ServerName, sheet.Level, sheet.Power);
+            entry.Class ??= sheet.Class ?? got.Who.Class;
+            if (entry.LastSeen == default)
+                entry.LastSeen = got.Fetched;
+            Characters.Save(folder);
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+        }
+    }
+
     /// <summary>Your character's name: from the game, else the one set in the meter.</summary>
     string? MyName => app.Meter.Character ?? app.Meter.Settings.Character;
 
@@ -72,6 +110,7 @@ public sealed partial class HubWindow
             var got = await Armory.Load(who, DateTimeOffset.Now);
             sheetSaved = got;
             ArmoryClient.Keep(folder, got);
+            Looked(got);
             Remember(s => s.MyCharacter = who);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
@@ -105,6 +144,8 @@ public sealed partial class HubWindow
         head.Children.Add(actions);
         head.Children.Add(new StackPanel { Children = { Text("My Character", 24, Navy.Text, FontWeight.Bold), Text("Your stats and gear, from the official AION 2 site.", 12.5, Navy.Text2) } });
         page.Children.Add(head);
+        if (Characters.Entries.Count > 0)
+            page.Children.Add(CharactersCard());
 
         if (looking)
             page.Children.Add(Ui.Note("Looking you up on the official site…"));
@@ -143,6 +184,85 @@ public sealed partial class HubWindow
             page.Children.Add(Ui.Note("Nothing looked up yet."));
 
         return page;
+    }
+
+    // Every character you've played: where, what the site last said, what's in the bag and how
+    // long you've played. Picking one looks it up below.
+    Control CharactersCard()
+    {
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        string[] heads = { "CHARACTER", "SERVER", "LEVEL", "COMBAT POWER", "KINAH", "ABYSS POINTS", "TODAY", "PLAYED", "LAST PLAYED" };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,1.2*,0.7*,1.2*,1.3*,1.1*,0.9*,0.9*,1.2*"), ColumnSpacing = 10 };
+        void Cell(Control c, int row, int col)
+        {
+            Grid.SetRow(c, row);
+            Grid.SetColumn(c, col);
+            grid.Children.Add(c);
+        }
+
+        grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        for (int i = 0; i < heads.Length; i++)
+        {
+            var h = Text(heads[i], 10.5, Navy.Muted, FontWeight.SemiBold);
+            h.LetterSpacing = 0.8;
+            h.Margin = new Thickness(0, 0, 0, 6);
+            h.HorizontalAlignment = i is 0 or 1 ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            Cell(h, 0, i);
+        }
+
+        string Hours(double seconds) => seconds < 60 ? "—" : seconds < 3600 ? $"{(int)(seconds / 60)} m" : $"{(int)(seconds / 3600)} h {(int)(seconds % 3600 / 60):00} m";
+        string When(DateTimeOffset at)
+        {
+            if (at == default)
+                return "—";
+            var local = at.ToLocalTime();
+            return DateTimeOffset.Now - at < TimeSpan.FromMinutes(2) ? "Now" : local.Date == DateTime.Today ? "Today " + local.ToString("HH:mm", invariant)
+                : local.Date == DateTime.Today.AddDays(-1) ? "Yesterday" : local.ToString("d MMM", invariant);
+        }
+
+        int r = 1;
+        foreach (var c in Characters.Recent)
+        {
+            grid.RowDefinitions.Add(new RowDefinition(new GridLength(38)));
+            bool you = c.Name == MyName && (app.Meter.Server == null || c.Server == null || c.Server == app.Meter.Server);
+            var band = Hot(new Border { CornerRadius = new CornerRadius(6), Background = you ? Navy.AccentSoft : Brushes.Transparent, Margin = new Thickness(-8, 1) }, () =>
+            {
+                typedName = c.Name;
+                _ = LookUp(c.Name, choose: true);
+            }, "Look " + c.Name + " up on the official site");
+            Grid.SetColumnSpan(band, heads.Length);
+            Cell(band, r, 0);
+            var logo = ArnoA2.App.Dps.Ui.Logo(c.Class, 20);
+            var who = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Children = { logo, Text(c.Name, 13, you ? Navy.Accent : Navy.Text, FontWeight.SemiBold) } };
+            Cell(who, r, 0);
+            string[] values =
+            {
+                c.ServerName ?? (c.Server is int id ? $"Server {id}" : "—"),
+                c.Level?.ToString(invariant) ?? "—",
+                c.Power?.ToString("N0", invariant) ?? "—",
+                c.Kinah?.ToString("N0", invariant) ?? "—",
+                c.Abyss?.ToString("N0", invariant) ?? "—",
+                Hours(c.Day == DateOnly.FromDateTime(DateTime.Now) ? c.TodaySeconds : 0),
+                Hours(c.PlayedSeconds),
+                When(c.LastSeen)
+            };
+            for (int i = 0; i < values.Length; i++)
+            {
+                var t = Text(values[i], 12.5, i == 3 && c.Kinah != null ? Navy.Gold : Navy.Text2, i == 2 ? FontWeight.SemiBold : FontWeight.Normal);
+                t.VerticalAlignment = VerticalAlignment.Center;
+                t.IsHitTestVisible = false;
+                t.HorizontalAlignment = i == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                Cell(t, r, i + 1);
+            }
+
+            r++;
+        }
+
+        return HomeCard("Your characters", new StackPanel { Spacing = 8, Children =
+        {
+            grid,
+            Ui.Note("Every character you've played while the toolkit was running. Level and combat power come from the official site when a character is looked up; Kinah and Abyss Points from your bag as last seen. Pick one to look it up.")
+        } });
     }
 
     static string SiteLink(Found who) => $"https://aion2.plaync.com/en-us/characters/{who.ServerId}/{Uri.EscapeDataString(who.CharacterId)}?region={who.Region}";

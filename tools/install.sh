@@ -55,11 +55,15 @@ Icon=$icon
 Terminal=false
 Categories=Game;
 StartupWMClass=arno-a2-toolkit
-Actions=toggle-bars;
+Actions=toggle-bars;lock-overlays;
 
 [Desktop Action toggle-bars]
 Name=Show or hide HP bars
-Exec=$bin --toggle-bars"
+Exec=$bin --toggle-bars
+
+[Desktop Action lock-overlays]
+Name=Lock or unlock overlays
+Exec=$bin --lock"
 printf '%s\n' "$entry" > "$share/applications/$id.desktop"
 if [[ "$autostart" == yes ]]; then
     mkdir -p "$config/autostart"

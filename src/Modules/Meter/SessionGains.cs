@@ -31,6 +31,9 @@ public sealed class SessionGains
 
     public long Gained(uint item) => gained.GetValueOrDefault(item);
 
+    /// <summary>How many of an item are in the bag, once the game has sent it.</summary>
+    public long? Total(uint item) => last.TryGetValue(item, out long count) ? count : null;
+
     /// <summary>Per hour since the session started, once a minute has passed.</summary>
     public double? PerHour(uint item, DateTimeOffset now) => now - Since is { TotalMinutes: >= 1 } span ? Gained(item) / span.TotalHours : null;
 

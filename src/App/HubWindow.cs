@@ -27,6 +27,11 @@ public sealed class HubSettings
     public bool Restore { get; set; } = true;
     public bool HideInMenus { get; set; } = true;
     public bool InGameOnly { get; set; } = true;
+    /// <summary>Clicks go through every overlay to the game.</summary>
+    public bool Locked { get; set; }
+    /// <summary>How visible overlays stay while nothing is fought, in percent; 100 is no fading.</summary>
+    public int IdleFade { get; set; } = 100;
+    public int IdleSeconds { get; set; } = 15;
     public bool CheckUpdates { get; set; } = true;
     public bool Phone { get; set; }
     public bool Ping { get; set; }
@@ -85,7 +90,7 @@ public sealed partial class HubWindow : Window
     /// <summary>A tool on the Tools page: its overlay, a live line, a shortcut and its settings tabs.</summary>
     sealed record Tool(string Key, string Name, string Group, Color Accent, string? Icon, string Glyph, string About, Func<bool> Running, Action Open, Action Close, Func<string> Live, (string Label, Action Act)? Quick, (string Tab, Func<Control> Page)[] Pages);
 
-    sealed record ToolRow(Tool Tool, Border Row);
+    sealed record ToolRow(Tool Tool, Border Row, Ellipse Dot);
 
     readonly Border updatePrompt = new() { IsVisible = false, Cursor = new Cursor(StandardCursorType.Hand), Background = Brushes.Transparent };
     readonly AppState app;
@@ -107,7 +112,6 @@ public sealed partial class HubWindow : Window
     readonly Border eventPill, launch;
     readonly Grid toolsView = new();
     readonly Border pageView = new() { IsVisible = false };
-    readonly StackPanel list = new() { Margin = new Thickness(0, 0, 4, 0) };
     readonly Border detail = new() { Margin = new Thickness(16, 0, 0, 0), CornerRadius = new CornerRadius(10), Background = Navy.Surface1, BorderBrush = Navy.Line, BorderThickness = new Thickness(1), ClipToBounds = true };
     readonly Border detailIcon = new() { Width = 30, Height = 30, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock detailTitle = new() { FontSize = 21, FontWeight = FontWeight.Bold, Foreground = Navy.Text, VerticalAlignment = VerticalAlignment.Center };
@@ -220,6 +224,7 @@ public sealed partial class HubWindow : Window
         app.Engine.Decoded += GearSeen;
         clock.Tick += (_, _) =>
         {
+            TrackCharacter();
             Refresh();
             EventCheck();
             if (gear.Region(app.Positions.Region(), saved.Gear) is { } change)
@@ -231,6 +236,7 @@ public sealed partial class HubWindow : Window
         {
             HideOverlays(!arranger.On && HiddenWhy() != null);
             arranger.Refresh();
+            OverGame();
         };
         arranger.Changed += () => Dispatcher.UIThread.Post(Refresh);
         menuCheck.Start();
@@ -263,6 +269,7 @@ public sealed partial class HubWindow : Window
         Closing += (_, _) => closing = true;
         Closed += (_, _) =>
         {
+            book?.Save(folder);
             app.Changed -= Refresh;
             app.CubeSeen -= CubeAlert;
             app.Engine.Decoded -= GearSeen;
@@ -303,7 +310,7 @@ public sealed partial class HubWindow : Window
             () => bars != null, OpenBars, () => bars?.Close(), () => app.Meter.Own() is { Hp: not null } own
                 ? $"HP {own.HpShare.ToString("P0", invariant)}" + (own.Shield > 0 ? $" · shield +{own.Shield.ToString("N0", invariant)}" : "") + (own.Mana != null ? $" · mana {own.ManaShare.ToString("P0", invariant)}" : "")
                 : "Waiting for your HP", null,
-            new (string, Func<Control>)[] { ("Settings", () => new BarsSettingsPanel(saved.Bars, () => Changed(() => bars?.Restyle()))) }));
+            new (string, Func<Control>)[] { ("Settings", () => new BarsSettingsPanel(saved.Bars, () => Changed(() => bars?.Restyle()), app)) }));
         tools.Add(new("minimap", "Mini-map", "FARMING", Color.Parse("#5FC8E8"), null, "◎", "One small map that follows you. Each map tool you turn on (pets, resources, cubes) adds its ring and marks to it.",
             () => position.Mini.On, () => position.Mini.Switch(true), () => position.Mini.Switch(false), () => !position.Mini.On ? "Off"
                 : position.Mini.Active.Count == 0 ? "Waiting for a map tool to be turned on"
@@ -512,18 +519,18 @@ public sealed partial class HubWindow : Window
     void BuildTools()
     {
         toolsView.Margin = new Thickness(22, 18, 22, 18);
-        toolsView.RowDefinitions = new RowDefinitions("Auto,*");
-        toolsView.ColumnDefinitions = new ColumnDefinitions("260,*");
-        var title = new StackPanel { Margin = new Thickness(2, 0, 0, 16), Children = { Text("Tools", 24, Navy.Text, FontWeight.Bold), Text("Your AION 2 companion tools and overlays. Switch one on to show its overlay.", 12.5, Navy.Text2) } };
-        Grid.SetColumnSpan(title, 2);
+        toolsView.RowDefinitions = new RowDefinitions("Auto,Auto,*");
+        toolsView.ColumnDefinitions = new ColumnDefinitions("*");
+        var title = new StackPanel { Margin = new Thickness(2, 0, 0, 14), Children = { Text("Tools", 24, Navy.Text, FontWeight.Bold), Text("Your AION 2 companion tools and overlays. Pick one for what it's doing and its settings; a lit dot is an overlay that's on.", 12.5, Navy.Text2) } };
         toolsView.Children.Add(title);
 
-        list.Spacing = 8;
+        // Every tool as an icon tab across the top, the chosen one's page below.
+        var strip = new Avalonia.Controls.Primitives.UniformGrid { Rows = 1, Columns = tools.Count };
         foreach (var tool in tools)
-            list.Children.Add(Row(tool));
-        var scroll = new ScrollViewer { Content = list };
-        Grid.SetRow(scroll, 1);
-        toolsView.Children.Add(scroll);
+            strip.Children.Add(Row(tool));
+        var stripFrame = new Border { CornerRadius = new CornerRadius(10), Background = Navy.Surface1, BorderBrush = Navy.Line, BorderThickness = new Thickness(1), Padding = new Thickness(6), Margin = new Thickness(0, 0, 0, 14), Child = strip };
+        Grid.SetRow(stripFrame, 1);
+        toolsView.Children.Add(stripFrame);
 
         var header = new DockPanel();
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center, Children = { detailQuick, popOut, detailSwitch } };
@@ -541,35 +548,38 @@ public sealed partial class HubWindow : Window
         panel.Children.Add(detailBody);
         detail.Child = panel;
         Compact(detailBody);
-        Grid.SetColumn(detail, 1);
-        Grid.SetRow(detail, 1);
+        detail.Margin = new Thickness(0);
+        Grid.SetRow(detail, 2);
         toolsView.Children.Add(detail);
     }
 
+    // A tool's tab: its icon over a short name, and a dot lit in its colour while its overlay is on.
     Control Row(Tool tool)
     {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
+        var dot = new Ellipse { Width = 6, Height = 6, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 6, 0) };
         var icon = IconOf(tool, 24);
-        icon.Width = 26;
-        grid.Children.Add(icon);
-        var name = Text(tool.Name, 13.5, Navy.Text, FontWeight.SemiBold);
-        name.TextTrimming = TextTrimming.CharacterEllipsis;
-        Grid.SetColumn(name, 1);
-        grid.Children.Add(name);
-        var toggle = Toggle(tool.Running, () =>
-        {
-            if (tool.Running())
-                tool.Close();
-            else
-                tool.Open();
-        }, "Show or hide the " + tool.Name + " overlay");
-        Grid.SetColumn(toggle, 2);
-        grid.Children.Add(toggle);
-        var row = Hot(new Border { Height = 50, Padding = new Thickness(14, 0, 12, 0), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Child = grid }, () => ShowTool(tool, 0));
-        ToolTip.SetTip(row, tool.About);
-        rows.Add(new(tool, row));
+        icon.Height = 26;
+        var name = new TextBlock { Text = TabName(tool.Name).ToUpperInvariant(), Tag = tool.Name, FontSize = 9.5, FontWeight = FontWeight.Bold, LetterSpacing = 0.8, Foreground = Navy.Text2, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center };
+        var inside = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Children = { icon, name } };
+        var row = Hot(new Border { Height = 68, Margin = new Thickness(2), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Child = new Panel { Children = { inside, dot } } }, () => ShowTool(tool, 0));
+        ToolTip.SetTip(row, $"{tool.Name}: {tool.About}");
+        rows.Add(new(tool, row, dot));
         return row;
     }
+
+    /// <summary>A tool's name short enough for its tab: "Hidden Cube Tracker" is "Cubes".</summary>
+    public static string TabName(string name) => name switch
+    {
+        "DPS Meter" => "Meter",
+        "HP and Mana" => "HP bars",
+        "Pet Tracker" => "Pets",
+        "Resource Tracker" => "Resources",
+        "Hidden Cube Tracker" => "Cubes",
+        "Session Gains" => "Session",
+        "Live Subtitles" => "Subtitles",
+        "Server Ping" => "Ping",
+        _ => name
+    };
 
     static Control IconOf(Tool tool, double size)
     {
@@ -832,7 +842,7 @@ public sealed partial class HubWindow : Window
         captureText.Foreground = app.CaptureProblem ? Navy.Danger : found ? Navy.Success : Navy.Text2;
         minimapText.Text = !position.Mini.On ? "Off" : position.Mini.Window != null ? "On" : "Waiting for a map tool";
         phoneText.Text = phone.Link is { } link ? new Uri(link).Authority : "Off";
-        overlaysText.Text = $"{tools.Count(t => t.Running())} / {tools.Count}" + (!arranger.On && HiddenWhy() is { } why ? $", hidden: {why}" : "");
+        overlaysText.Text = $"{tools.Count(t => t.Running())} / {tools.Count}" + (!arranger.On && HiddenWhy() is { } why ? $", hidden: {why}" : "") + (saved.Locked && !arranger.On ? ", locked" : "");
         pingText.Text = app.Ping is int ms ? $"{ms} ms" : "— ms";
         var pingTone = app.Ping switch { null => Navy.Muted, < 80 => Navy.Success, < 150 => Navy.Warning, _ => Navy.Danger };
         pingText.Foreground = pingBars.Foreground = pingTone;
@@ -840,11 +850,12 @@ public sealed partial class HubWindow : Window
         if (opened == HomePage)
             homeLive?.Invoke();
 
-        foreach (var (tool, row) in rows)
+        foreach (var (tool, row, dot) in rows)
         {
             bool chosen = tool == current && opened == ToolsPage;
-            row.Background = chosen ? Navy.Surface3 : Navy.Surface1;
-            row.BorderBrush = chosen ? Navy.Accent : Navy.Line;
+            row.Background = chosen ? Navy.Surface3 : Brushes.Transparent;
+            row.BorderBrush = chosen ? Navy.Accent : Brushes.Transparent;
+            dot.Fill = tool.Running() ? new SolidColorBrush(tool.Accent) : Navy.LineStrong;
         }
 
         if (current != null)

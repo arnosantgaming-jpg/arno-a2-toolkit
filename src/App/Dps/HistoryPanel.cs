@@ -245,7 +245,8 @@ public sealed class HistoryPanel : UserControl
         return grid;
     }
 
-    void Open(FightRecord fight)
+    /// <summary>Shows one fight: its players, then DPS over the fight.</summary>
+    public void Open(FightRecord fight)
     {
         (listing, reading) = (false, fight);
         picking.IsVisible = false;
@@ -276,6 +277,37 @@ public sealed class HistoryPanel : UserControl
                 breakdown.Show();
             }));
         }
+
+        rows.Children.Add(Chart(fight));
+    }
+
+    // DPS over the fight, with a switch between the average so far and the last five seconds.
+    static Control Chart(FightRecord fight)
+    {
+        var chart = new DpsChart(fight.Players);
+        var head = new DockPanel { Margin = new Thickness(0, 14, 0, 6) };
+        if (!chart.HasData)
+        {
+            head.Children.Add(Ui.Note("No DPS chart: this fight was saved before the toolkit kept one."));
+            return head;
+        }
+
+        Border overall = null!, recent = null!;
+        void Pick(bool last)
+        {
+            chart.Recent = last;
+            Ui.Select(overall, !last, Ui.Accent, Ui.Muted);
+            Ui.Select(recent, last, Ui.Accent, Ui.Muted);
+        }
+
+        overall = Ui.Flat("Overall", () => Pick(false), "The average so far: it ends at the fight's DPS");
+        recent = Ui.Flat($"Last {DpsChart.Window} s", () => Pick(true), "The rate over the five seconds before each point: shows bursts");
+        var choice = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { overall, recent } };
+        DockPanel.SetDock(choice, Dock.Right);
+        head.Children.Add(choice);
+        head.Children.Add(new TextBlock { Text = "DPS OVER THE FIGHT", Tag = "DPS over the fight", FontSize = 9.5, FontWeight = FontWeight.Bold, LetterSpacing = 1.4, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center });
+        Pick(false);
+        return new StackPanel { Children = { head, chart, Ui.Note("Point at the chart to read every line. Your line is the thick one.") } };
     }
 
     static Border Clickable(Grid grid, Action action)

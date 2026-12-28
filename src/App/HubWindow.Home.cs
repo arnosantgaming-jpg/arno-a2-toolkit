@@ -20,7 +20,7 @@ public sealed partial class HubWindow
 
     Control HomeView()
     {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = 14, RowSpacing = 14 };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto"), ColumnSpacing = 14, RowSpacing = 14 };
         void Put(Control card, int row, int column)
         {
             Grid.SetRow(card, row);
@@ -32,6 +32,9 @@ public sealed partial class HubWindow
         Put(NextCard(), 0, 1);
         Put(ToolsCard(), 1, 0);
         Put(FightCard(), 1, 1);
+        var overGame = OverGameCard();
+        Grid.SetColumnSpan(overGame, 2);
+        Put(overGame, 2, 0);
         homeFights = -1;
         return new StackPanel
         {

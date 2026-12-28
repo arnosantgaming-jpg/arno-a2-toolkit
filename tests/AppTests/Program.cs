@@ -87,6 +87,14 @@ Save(hub, "hub.png");
 Check(Text(hub).Contains("DPS Meter") && Text(hub).Contains("Pet Tracker") && Text(hub).Contains("Hidden Cube Tracker") && !Text(hub).Contains("Coming soon"), "the main window lists the tools");
 Check(Text(hub).Contains("Server Ping") && Text(hub).Contains("Mini-map"), "the ping overlay and the mini-map have switches");
 Check(Text(hub).Contains("Today at a glance") && Text(hub).Contains("Next up") && Text(hub).Contains("No fight saved yet"), "the main window opens on Home, honest about what it hasn't seen");
+Check(Text(hub).Contains("Over the game") && Text(hub).Contains("Fade when idle") && Text(hub).Contains("Lock"), "Home has the card for every overlay at once");
+Check(HubWindow.Faded(100, 15, TimeSpan.FromMinutes(5), false, false) == 1 && HubWindow.Faded(40, 15, TimeSpan.FromSeconds(5), false, false) == 1
+    && Math.Abs(HubWindow.Faded(40, 15, TimeSpan.FromSeconds(20), false, false) - 0.4) < 1e-9 && HubWindow.Faded(40, 15, TimeSpan.FromSeconds(20), true, false) == 1
+    && HubWindow.Faded(40, 15, TimeSpan.FromSeconds(20), false, true) == 1, "overlays fade only when idle long enough, and come back when pointed at or arranged");
+bool wasLocked = hub.Locked;
+hub.ToggleLock();
+Check(hub.Locked != wasLocked && HubSettings.Load(Path.GetDirectoryName(store.Folder)!).Locked == hub.Locked, "lock switches and is remembered");
+hub.ToggleLock();
 {
     string fightsHome = Path.Combine(output, "home-fights");
     if (Directory.Exists(fightsHome))
@@ -101,6 +109,9 @@ Check(Text(hub).Contains("Today at a glance") && Text(hub).Contains("Next up") &
     for (int i = 0; i < 5; i++)
         Dispatcher.UIThread.RunJobs();
     Save(fightHub, "home.png");
+    fightHub.Height = 1000;
+    Dispatcher.UIThread.RunJobs();
+    Save(fightHub, "home-tall.png");
     Check(Text(fightHub).Contains("Decaying Durvati") && Text(fightHub).Contains("aerind") && Text(fightHub).Contains("killed"), "Home shows the last fight with its players");
     fightHub.Close();
 
@@ -119,6 +130,39 @@ Check(Text(hub).Contains("Today at a glance") && Text(hub).Contains("Next up") &
     Check(Text(history).Contains("1 of 3 fights") && !Text(history).Contains("Broodkeeper Nayatman"), "kills and the last 7 days narrow the fight log");
     fightState.Meter.Delete(new[] { "boss-try", "../hub" });
     Check(!File.Exists(Path.Combine(fightsHome, "history", "boss-try.json")) && File.Exists(Path.Combine(fightsHome, "history", "boss-old.json")) && fightState.Meter.History.Count == 2, "deleting a fight removes only it, and an id can't reach outside the history");
+    // DPS over the fight: the average so far ends at the fight's DPS; the last 5 s shows bursts.
+    var rates = ArnoA2.App.Dps.DpsChart.Rates(new long[] { 100, 300, 0, 0, 0, 0, 600 }, 8, recent: false);
+    Check(rates[0] == 100 && rates[1] == 200 && Math.Abs(rates[6] - 1000 / 7.0) < 1e-9 && Math.Abs(rates[7] - 125) < 1e-9, "the average so far, past the end of a short timeline too");
+    var burst = ArnoA2.App.Dps.DpsChart.Rates(new long[] { 100, 300, 0, 0, 0, 0, 600 }, 7, recent: true);
+    Check(burst[4] == 80 && burst[5] == 60 && burst[6] == 120, "the last five seconds drop what came before them");
+    Check(ArnoA2.App.Dps.DpsChart.Step(0) == 1 && ArnoA2.App.Dps.DpsChart.Step(130_000) == 50_000 && ArnoA2.App.Dps.DpsChart.Step(7) == 2, "round axis steps");
+    Check(ArnoA2.App.Dps.DpsChart.TimeStep(120) == 30 && ArnoA2.App.Dps.DpsChart.TimeStep(45) == 10 && ArnoA2.App.Dps.DpsChart.TimeStep(600) == 120, "time marks on round times");
+    long[] Wave(int seconds, double size, double phase) => Enumerable.Range(0, seconds).Select(i => (long)(size * (1 + 0.6 * Math.Sin(i / 9.0 + phase)) * (i % 17 == 0 ? 2.2 : 1))).ToArray();
+    ArnoA2.Meter.FightPlayer Timed(int id, string name, PlayerClass job, double size, double phase, bool you = false)
+    {
+        var line = Wave(120, size, phase);
+        long damage = line.Sum();
+        return new(id, name, job, you, damage, 400, 90_000, damage / 120.0, 0, Array.Empty<ArnoA2.Meter.FightSkill>(), Timeline: line);
+    }
+    var timedPlayers = new[] { Timed(1, "Arno", PlayerClass.Gladiator, 98_000, 0, true), Timed(2, "aerind", PlayerClass.Ranger, 87_000, 1.5), Timed(3, "s4i", PlayerClass.Assassin, 40_000, 3), Timed(4, "silly", PlayerClass.Cleric, 25_000, 4.5) };
+    long timedTotal = timedPlayers.Sum(p => p.Damage);
+    var timedFight = new ArnoA2.Meter.FightRecord("boss-timed", DateTimeOffset.Now, 120, "Decaying Durvati", true, true, timedTotal, timedPlayers.Select(p => p with { Share = p.Damage / (double)timedTotal }).ToArray());
+    var chartLog = new ArnoA2.App.Dps.HistoryPanel(fightState);
+    var chartHost = new Window { Width = 760, Height = 560, Content = chartLog };
+    chartHost.Show();
+    chartLog.Open(timedFight);
+    for (int i = 0; i < 4; i++)
+        Dispatcher.UIThread.RunJobs();
+    Save(chartHost, "fight-chart.png");
+    var drawn = chartHost.GetVisualDescendants().OfType<ArnoA2.App.Dps.DpsChart>().SingleOrDefault();
+    Check(drawn is { HasData: true } && Text(chartHost).Contains("DPS over the fight") && Text(chartHost).Contains("Last 5 s"), "a fight shows DPS over the fight, with a switch to the last five seconds");
+    drawn!.Recent = true;
+    Dispatcher.UIThread.RunJobs();
+    Save(chartHost, "fight-chart-recent.png");
+    chartLog.Open(timedFight with { Players = timedPlayers.Select(p => p with { Timeline = null }).ToArray() });
+    Dispatcher.UIThread.RunJobs();
+    Check(Text(chartHost).Contains("saved before the toolkit kept one"), "an older fight says it has no chart instead of an empty one");
+    chartHost.Close();
     historyHost.Close();
 }
 var cubeFile = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "../../../../../data/CubeSpots.json"))).RootElement;
@@ -1091,6 +1135,41 @@ Check(Math.Abs(centreX - 0.5) < 1e-9 && Math.Abs(centreY - 0.5) < 1e-9, "Abyss m
         && SessionWindow.Elapsed(TimeSpan.FromSeconds(42)) == "0:42" && SessionWindow.Elapsed(new TimeSpan(1, 5, 9)) == "1:05:09", "session readings");
     Check(BarsWindow.ShieldPart(0.5, 0.2) == (0.5, 0.2) && BarsWindow.ShieldPart(0.9, 0.3) is var (start, wide) && Math.Abs(start - 0.7) < 1e-9 && wide == 0.3, "the shield goes after your HP, or over its end when they don't both fit");
     Check(BarsWindow.Dimensions("Small") == (280, 15) && BarsWindow.Dimensions("odd") == (380, 19), "bar sizes");
+    Check(BarsWindow.Countdown(TimeSpan.FromSeconds(12.2)) == "13" && BarsWindow.Countdown(TimeSpan.FromSeconds(0.4)) == "1" && BarsWindow.Countdown(TimeSpan.FromMinutes(5)) == "5m", "timer readings");
+    var someAuras = new[] { new ArnoA2.Meter.Aura(1, 5, 9, ArnoA2.Meter.AuraSource.Enemy, "Boss", TimeSpan.FromSeconds(20), DateTimeOffset.UtcNow), new ArnoA2.Meter.Aura(2, 6, 4, ArnoA2.Meter.AuraSource.You, "", TimeSpan.FromSeconds(20), DateTimeOffset.UtcNow) };
+    Check(BarsWindow.Shown(someAuras, "All").Count == 2 && BarsWindow.Shown(someAuras, "Debuffs") is [{ Source: ArnoA2.Meter.AuraSource.Enemy }] && BarsWindow.Shown(someAuras, "Off").Count == 0, "timer choices");
+
+    // The chips under the bars, from a debuff and two buffs sent as the game sends them.
+    static byte[] V(int value) { var b = new List<byte>(); uint v = (uint)value; do { byte x = (byte)(v & 0x7f); v >>= 7; b.Add(v != 0 ? (byte)(x | 0x80) : x); } while (v != 0); return b.ToArray(); }
+    static byte[] J(params byte[][] parts) => parts.SelectMany(p => p).ToArray();
+    static byte[] F(byte op, byte family, byte[] body) => J(V(body.Length + 6), new[] { op, family }, body);
+    static byte[] Cast(int instance, uint effect, ulong ms, int caster) => F(0x2A, 0x38, J(V(4242), new byte[] { 1, 19 }, V(instance), BitConverter.GetBytes(effect), BitConverter.GetBytes(ms), new byte[8], V(caster), new byte[] { 1, 0, 0 }, BitConverter.GetBytes(-80496f), BitConverter.GetBytes(-60666f), BitConverter.GetBytes(120f)));
+    var auraState = new AppState(store, null, daemonPath: null);
+    var me = System.Text.Encoding.UTF8.GetBytes("Tester");
+    var auraNow = DateTimeOffset.UtcNow;
+    auraState.Meter.Data(1, J(F(0x33, 0x36, J(V(4242), new byte[4], new byte[] { 7, (byte)me.Length }, me, new byte[10])),
+        F(0x41, 0x36, J(V(20114), new byte[] { 0x0C, 0, 0, 0x6B, 0x0B, 0x20, 0, 0, 2 })), F(0x00, 0x8D, J(V(4242), new byte[] { 2, 1, 0 }, BitConverter.GetBytes(24_000L))),
+        Cast(243, 12_000_151, 20_000, 20114), Cast(76, 118_000_071, 8_000, 4242), Cast(80, 114_000_401, 120_000, 4242), Cast(81, 20_111_011, 10_000, 5555)), auraNow);
+    var auraBars = new BarsWindow(auraState, new BarSettings(), () => { });
+    auraBars.Show();
+    Save(auraBars, "bars-timers.png");
+    Check(Text(auraBars).Contains("20") && Text(auraBars).Contains("2m"), "timers show under the bars with the time left");
+    auraBars.Close();
+
+    // Icons: picked per effect, and a renewal's close id finds the same icon.
+    var picks = new Dictionary<string, string> { ["12000151"] = "debuffs/bleed", ["114000401"] = "buffs/gold/food" };
+    Check(AuraIcons.For(picks, 12_000_151) == "debuffs/bleed" && AuraIcons.For(picks, 114_000_455) == "buffs/gold/food" && AuraIcons.For(picks, 118_000_071) == null, "an effect's icon, or its family's");
+    Check(AuraIcons.Words("buffs/gold/attack-up") == "Attack up" && AuraIcons.All(true).First().StartsWith("debuffs/") && AuraIcons.All(false).First().StartsWith("buffs/"), "icon words, and debuffs offered first for an enemy's");
+    Check(AuraIcons.All(false).All(k => AuraIcons.Picture(k) != null), "every icon ships with the toolkit");
+    var iconBars = new BarsWindow(auraState, new BarSettings { Icons = picks }, () => { });
+    iconBars.Show();
+    Save(iconBars, "bars-timers-icons.png");
+    iconBars.Close();
+    var pickerHost = new Window { Width = 760, Height = 1500, Background = Navy.Background, Content = new ScrollViewer { Content = new BarsSettingsPanel(new BarSettings { Icons = picks }, () => { }, auraState) } };
+    pickerHost.Show();
+    Save(pickerHost, "bars-icon-picker.png");
+    Check(Text(pickerHost).Contains("Bleed") && Text(pickerHost).Contains("No icon yet") && Text(pickerHost).Contains("From you"), "the picker lists what's on you with its icon");
+    pickerHost.Close();
 }
 
 // My Character: the official site's search, sheet and the page, all from made-up answers.
@@ -1126,6 +1205,17 @@ Check(Math.Abs(centreX - 0.5) < 1e-9 && Math.Abs(centreY - 0.5) < 1e-9, "Abyss m
 
     string hubFolder = Path.GetDirectoryName(store.Folder)!;
     File.Delete(Path.Combine(hubFolder, "character.json"));
+    File.Delete(Path.Combine(hubFolder, "characters.json"));
+
+    // The characters you've played: time counted per day, the bag's totals kept as last seen.
+    var book = new CharacterBook();
+    var evening = new DateTimeOffset(2026, 12, 27, 23, 59, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 12, 27, 23, 59, 0)));
+    book.Played("Arno", 2316, PlayerClass.Gladiator, 5_000, null, evening, TimeSpan.FromMinutes(30));
+    book.Played("Arno", 2316, null, null, 120, evening.AddMinutes(2), TimeSpan.FromMinutes(2));
+    var arno = book.Entries.Single();
+    Check(arno is { PlayedSeconds: 1_920, TodaySeconds: 120, Kinah: 5_000, Abyss: 120, Class: PlayerClass.Gladiator }, "play time adds up, today's starts over at midnight, and totals keep what was last seen");
+    book.Played("Arno", 2301, PlayerClass.Cleric, null, null, evening, TimeSpan.FromMinutes(1));
+    Check(book.Entries.Count == 2 && book.Recent[0].Server == 2316, "the same name on another server is another character, and the latest played comes first");
     var fresh = HubSettings.Load(hubFolder);
     fresh.MyCharacter = null;
     fresh.Save(hubFolder);
@@ -1148,6 +1238,15 @@ Check(Math.Abs(centreX - 0.5) < 1e-9 && Math.Abs(centreY - 0.5) < 1e-9, "Abyss m
     Check(page.Contains("235,235") && page.Contains("Test Claymore") && page.Contains("+15") && page.Contains("★4") && !page.Contains("Who are you?") && page.Contains("Might") && page.Contains("Combat Speed +7.4%")
         && page.Contains("Test Pet") && page.Contains("57/88") && page.Contains("3,334") && !page.Contains("아이템"), "the page shows the profile, stats, gear, pet and boards");
     Check(File.Exists(Path.Combine(Path.GetDirectoryName(store.Folder)!, "character.json")), "the lookup is kept for next time");
+    Check(charHub.Characters.Entries.SingleOrDefault(e => e.Name == "Testa") is { Level: 45, Power: 235_235, ServerName: "Kromede" }, "a lookup fills in the character's level, combat power and server");
+    charHub.Characters.Played("Testa", 2316, PlayerClass.Gladiator, 12_345_678, 4_560, DateTimeOffset.Now, TimeSpan.FromMinutes(95));
+    charHub.Characters.Played("Altie", 2302, PlayerClass.Cleric, 880_000, null, DateTimeOffset.Now.AddDays(-1), TimeSpan.FromHours(6));
+    charHub.ShowDrawer(HubWindow.CharacterPage);
+    for (int i = 0; i < 5; i++)
+        Dispatcher.UIThread.RunJobs();
+    Save(charHub, "character-list.png");
+    page = Text(charHub);
+    Check(page.Contains("Your characters") && page.Contains("Altie") && page.Contains("12,345,678") && page.Contains("1 h 35 m") && page.Contains("Yesterday"), "My Character lists every character you've played");
     charHub.Close();
 }
 

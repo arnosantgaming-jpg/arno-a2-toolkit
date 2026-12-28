@@ -41,7 +41,8 @@ public sealed class SavedNames
 
 public sealed record FightSkill(string Name, long Damage, int Hits, int Crits, int Biggest);
 
-public sealed record FightPlayer(int Actor, string? Name, PlayerClass? Class, bool You, long Damage, int Hits, int Biggest, double Dps, double Share, IReadOnlyList<FightSkill> Skills, long? CombatPower = null);
+/// <param name="Timeline">Damage in each second of the fight; null in fights saved before it was kept.</param>
+public sealed record FightPlayer(int Actor, string? Name, PlayerClass? Class, bool You, long Damage, int Hits, int Biggest, double Dps, double Share, IReadOnlyList<FightSkill> Skills, long? CombatPower = null, IReadOnlyList<long>? Timeline = null);
 
 /// <summary>One fight in the history: boss fights count damage to bosses only.</summary>
 public sealed record FightRecord(string Id, DateTimeOffset Start, double Seconds, string Target, bool Boss, bool Killed, long Damage, IReadOnlyList<FightPlayer> Players);

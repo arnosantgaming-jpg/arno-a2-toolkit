@@ -5,7 +5,7 @@ passive capture program:
 
 - **Pets:** ranks, souls, live map and farming spots.
 - **DPS Meter:** damage, skill breakdown with damage over time, boss view with the boss's HP,
-  and a fight log you can filter (target, length, day, kills, a player's name) and delete fights from.
+  and a fight log you can filter (target, length, day, kills, a player's name) and delete fights from. Each saved fight shows DPS over the fight, a line per player in class colours (the average so far, or the last 5 seconds to see bursts).
 - **Resource Tracker:** where gathering nodes are, by type, with the closest of each.
 - **Hidden Cube Tracker:** every place a cube can appear, ranked, skipping spots you checked,
   with a sound and an on-screen alert when the game reports a cube (still being tested: it may
@@ -14,10 +14,16 @@ passive capture program:
 The main window opens on **Home**: your character and session with what you've earned, the next
 events, every tool's switch with what it's doing, and your last fight. **Arrange overlays** there
 outlines and names every open overlay so you can drag them into place; each lines up with the
-screen's edges and the others when you let go, and Done ends it. **My Character** shows your stats, equipped
+screen's edges and the others when you let go, and Done ends it. Home's **Over the game** card sets what
+every overlay shares: **Lock** lets clicks go through them all to the game (also in the launcher's
+right-click menu, or `arno-a2-toolkit --lock` for a shortcut), **Fade when idle** dims them after a
+while without a hit and brings one back when you point at it, and the menu and in-game hiding switches. **My Character** shows your stats, equipped
 gear (enchant levels and breakthroughs), pet, wings and Daevanion boards from the official AION 2 site's
 Character Search, which can lag behind the game; looking up sends only your character's name there. If
-several characters share your name, it asks which is yours and remembers. The **Tools** page lists every tool
+several characters share your name, it asks which is yours and remembers. Above it, **Your characters**
+lists every character you've played while the toolkit was running: server, level and combat power (from
+the site when looked up), Kinah and Abyss Points as last seen in your bag, and time played today and in
+all; pick one to look it up. The **Tools** page lists every tool
 with its switch; pick one to see what it's doing and its settings, grouped in cards. **Mini-map** has its own switch: while it's on, each open map tool (pets, resources,
 cubes) adds its ring and markers to it. **Server Ping** adds a small always-on-top ping readout you can
 drag anywhere. **Session
@@ -61,7 +67,10 @@ works on Linux only for now.
 anywhere, with a pale strip that shows how much a hit took and a blue part for a shield on you
 (such as a Templar's Nezekan's Shield), with what it has left. The game sends each value only when it
 changes, so a bar shows full, without numbers, until its first change. They dim when you've done nothing for a moment;
-their page in the main window sets size, colours and text. On KDE, System Settings → Shortcuts can give **Show or
+Under them, **buff and debuff timers** count down each timed effect on you: red from an enemy, cyan
+your own, green from someone else (All, Debuffs only, or Off). The game doesn't send effect names, so
+you pick an icon for each one on the HP and Mana page (the toolkit's own set, buffs in gold, cyan or
+green and debuffs in red), and its timer shows it from then on. their page in the main window sets size, colours and text. On KDE, System Settings → Shortcuts can give **Show or
 hide HP bars** a key. With **Hide in game menus** on (Settings), every overlay but alerts and subtitles
 steps aside while a game menu is open, seen from the close X or back arrow in the game's top-right
 corner, and lets clicks through to the game while hidden. With **Only while in game** on, overlays

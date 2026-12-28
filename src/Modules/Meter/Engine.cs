@@ -36,6 +36,9 @@ public sealed class Engine
     // Your shields by effect id: what each has left, and when it was last heard of.
     readonly Dictionary<int, (int Left, DateTimeOffset At)> shields = new();
     readonly Dictionary<int, long> combatPower = new();
+    // Timed effects by target and casting: kept for everyone, so those cast before the toolkit
+    // knows which one is you still show once it does.
+    readonly Dictionary<(int Target, int Instance), (uint Effect, int Caster, TimeSpan Length, DateTimeOffset Ends)> auras = new();
     readonly Dictionary<int, HashSet<int>> powers = new();
     readonly Dictionary<int, HashSet<uint>> skills = new();
     uint? flow;
@@ -126,6 +129,7 @@ public sealed class Engine
         Damage.Finish();
         flow = null;
         shields.Clear();
+        auras.Clear();
         Session.Forget();
         Items.Forget();
         LocalEntity = null;
@@ -213,7 +217,19 @@ public sealed class Engine
             var skills = members.SelectMany(tally.Skills).GroupBy(s => GameNames.Skill(s.Key))
                 .Select(s => new FightSkill(s.Key, s.Sum(x => x.Value.Damage), s.Sum(x => x.Value.Hits), s.Sum(x => x.Value.Crits), s.Max(x => x.Value.Biggest)))
                 .OrderByDescending(s => s.Damage).ToArray();
-            return new FightPlayer(row.Actor, row.Name, row.Class, row.You, row.Damage, row.Hits, row.Biggest, row.Dps, row.Share, skills, row.CombatPower);
+            var timeline = new List<long>();
+            foreach (var member in members)
+            {
+                var own = tally.Timeline(member);
+                for (int i = 0; i < own.Count; i++)
+                {
+                    if (i == timeline.Count)
+                        timeline.Add(0);
+                    timeline[i] += own[i];
+                }
+            }
+
+            return new FightPlayer(row.Actor, row.Name, row.Class, row.You, row.Damage, row.Hits, row.Biggest, row.Dps, row.Share, skills, row.CombatPower, timeline);
         }).ToArray();
         var start = tally.Start ?? clock;
         return new FightRecord($"{(boss ? "boss" : "other")}-{start:yyyyMMdd-HHmmss-fff}", start, tally.Seconds, TargetName(tally), boss, false, tally.Damage, players);
@@ -359,9 +375,21 @@ public sealed class Engine
             case RankPoints rank:
                 Session.Saw(SessionGains.RankPoints, rank.Total);
                 break;
-            case EffectsEnded ended when ended.Target == LocalEntity:
+            case EffectsEnded ended:
                 foreach (int effect in ended.Effects)
-                    shields.Remove(effect);
+                {
+                    if (ended.Target == LocalEntity)
+                        shields.Remove(effect);
+                    auras.Remove((ended.Target, effect));
+                }
+
+                break;
+            case EffectCast { Length: { } length } cast when length >= MinAura:
+                if (auras.Count >= 4000)
+                    foreach (var gone in auras.Where(a => a.Value.Ends <= clock).Select(a => a.Key).ToList())
+                        auras.Remove(gone);
+                if (auras.Count < 4000 || cast.Target == LocalEntity)
+                    auras[(cast.Target, cast.Instance)] = (cast.Effect, cast.Caster, length, clock + length);
                 break;
             case SelfHint hint:
                 if (!hint.Anyone)
@@ -429,6 +457,26 @@ public sealed class Engine
     }
 
     static readonly TimeSpan ShieldLimit = TimeSpan.FromSeconds(30);
+
+    /// <summary>Effects shorter than this are left out: they'd only flicker.</summary>
+    public static readonly TimeSpan MinAura = TimeSpan.FromSeconds(2);
+
+    /// <summary>The timed buffs and debuffs on you now, one per effect (the latest casting), debuffs
+    /// first, then buffs, each by time left. Those that ran out are dropped even when their end wasn't sent.</summary>
+    public IReadOnlyList<Aura> Auras()
+    {
+        foreach (var gone in auras.Where(a => a.Value.Ends <= clock).Select(a => a.Key).ToList())
+            auras.Remove(gone);
+        if (LocalEntity is not int self)
+            return Array.Empty<Aura>();
+        return auras.Where(a => a.Key.Target == self)
+            .Select(a => new Aura(a.Key.Instance, a.Value.Effect, a.Value.Caster, a.Value.Caster == self ? AuraSource.You : npcs.ContainsKey(a.Value.Caster) ? AuraSource.Enemy : AuraSource.Ally,
+                CasterName(a.Value.Caster), a.Value.Length, a.Value.Ends))
+            .GroupBy(a => a.Effect).Select(g => g.MaxBy(a => a.Ends)!)
+            .OrderBy(a => a.Source == AuraSource.Enemy ? 0 : 1).ThenBy(a => a.Ends).ToList();
+    }
+
+    string CasterName(int caster) => npcs.TryGetValue(caster, out int code) ? GameNames.FindNpc(code)?.Name ?? "An enemy" : names.GetValueOrDefault(caster) ?? "";
 
     /// <summary>The boss or training dummy taking the most damage in this fight, once its HP
     /// is known.</summary>
@@ -519,10 +567,12 @@ public sealed class Engine
             return;
         hints[entity] = hints.GetValueOrDefault(entity) + 1;
         int total = hints.Values.Sum();
-        if (total < 12)
+        // Only you are sent your mana and stamina, so a few are enough; standing still, the game
+        // sends one every several seconds.
+        if (total < 4)
             return;
         var ranked = hints.OrderByDescending(h => h.Value).Take(2).ToArray();
-        if (ranked[0].Value >= 6 && ranked[0].Value >= 3 * (ranked.Length > 1 ? ranked[1].Value : 0))
+        if (ranked[0].Value >= 4 && ranked[0].Value >= 3 * (ranked.Length > 1 ? ranked[1].Value : 0))
             (LocalEntity, Assumed) = (ranked[0].Key, true);
         if (total >= 400)
             hints.Clear();
@@ -552,4 +602,13 @@ public sealed class Engine
         dirty = false;
         return true;
     }
+}
+
+public enum AuraSource { You, Ally, Enemy }
+
+/// <summary>A timed effect on you. The game sends no name for it, only who cast it and how long
+/// it lasts.</summary>
+public sealed record Aura(int Instance, uint Effect, int Caster, AuraSource Source, string CasterName, TimeSpan Length, DateTimeOffset Ends)
+{
+    public TimeSpan Left(DateTimeOffset now) => Ends - now > TimeSpan.Zero ? Ends - now : TimeSpan.Zero;
 }

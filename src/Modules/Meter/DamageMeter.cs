@@ -33,6 +33,8 @@ public sealed class DamageMeter
             public long Damage;
             public int Hits, Biggest;
             public readonly Dictionary<uint, SkillTally> Skills = new();
+            // Damage in each second of the fight, counted on its own clock (quiet gaps left out).
+            public readonly List<long> Timeline = new();
         }
 
         readonly Dictionary<int, Actor> actors = new();
@@ -57,6 +59,9 @@ public sealed class DamageMeter
 
         public IReadOnlyDictionary<uint, SkillTally> Skills(int actor) => actors.TryGetValue(actor, out var a) ? a.Skills : new Dictionary<uint, SkillTally>();
 
+        /// <summary>The actor's damage in each second of the fight.</summary>
+        public IReadOnlyList<long> Timeline(int actor) => actors.TryGetValue(actor, out var a) ? a.Timeline : Array.Empty<long>();
+
         internal void Add(int actor, int damage, DateTimeOffset now, TimeSpan quiet, int target, uint skill, bool crit, bool boss)
         {
             if (boss)
@@ -71,6 +76,10 @@ public sealed class DamageMeter
             a.Damage += damage;
             a.Hits++;
             a.Biggest = Math.Max(a.Biggest, damage);
+            int second = Math.Min((int)Seconds, 3 * 3600);
+            while (a.Timeline.Count <= second)
+                a.Timeline.Add(0);
+            a.Timeline[second] += damage;
             targets[target] = targets.GetValueOrDefault(target) + damage;
             if (!a.Skills.TryGetValue(skill, out var used))
                 a.Skills[skill] = used = new();

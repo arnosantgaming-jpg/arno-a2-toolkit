@@ -102,6 +102,11 @@ var t0 = DateTimeOffset.Parse("2026-10-24T12:00:00Z");
     var hinted = new Engine(store: null, new Settings());
     hinted.Data(1, Enumerable.Range(0, 12).SelectMany(_ => Frame(0x00, 0x8D, Cat(Var(9000), new byte[4]))).ToArray(), t0);
     Check(hinted.LocalEntity == 9000 && hinted.Assumed, "player recognised mid-session from self hints");
+    var early = new Engine(store: null, new Settings());
+    early.Data(1, Frame(0x2A, 0x38, Cat(Var(9100), new byte[] { 1, 19 }, Var(61), BitConverter.GetBytes(22_101_031u), BitConverter.GetBytes(600_000UL), new byte[8], Var(9100), new byte[] { 1, 0, 0 }, BitConverter.GetBytes(-80496f), BitConverter.GetBytes(-60666f), BitConverter.GetBytes(120f))), t0);
+    Check(early.Auras().Count == 0, "no timers before the toolkit knows which one is you");
+    early.Data(1, Enumerable.Range(0, 4).SelectMany(_ => Frame(0x00, 0x8D, Cat(Var(9100), new byte[4]))).ToArray(), t0.AddSeconds(30));
+    Check(early.LocalEntity == 9100 && early.Auras() is [{ Effect: 22_101_031, Source: AuraSource.You }], "a few self hints are enough, and a buff cast before then still shows");
     var boss = new Engine(store: null, new Settings());
     var bossHp = Enumerable.Range(0, 40).SelectMany(i => Frame(0x00, 0x8D, Cat(Var(30895), new byte[] { 2, 1, 0 }, BitConverter.GetBytes(90_000L - i)))).ToArray();
     var ownMana = Enumerable.Range(0, 12).SelectMany(i => Frame(0x00, 0x8D, Cat(Var(1848), new byte[] { 1, 1, 1 }, BitConverter.GetBytes(3_000 + i)))).ToArray();
@@ -186,6 +191,21 @@ var t0 = DateTimeOffset.Parse("2026-10-24T12:00:00Z");
     Check(vital.Own() is { Shield: 1_391 }, "a shield whose end was missed stays a while");
     vital.Data(1, Stat(4242, 2, (0, 31_000)), later.AddSeconds(31));
     Check(vital.Own() is { Shield: 0 }, "and is dropped after 30 s");
+
+    // Timed buffs and debuffs on you: a casting's length, renewals, and its end.
+    byte[] Cast(int target, int instance, uint effect, ulong ms, int caster, bool renewed = false) => Frame(renewed ? (byte)0x2B : (byte)0x2A, 0x38, Cat(Var(target), renewed ? Array.Empty<byte>() : new byte[] { 1 }, new byte[] { 19 }, Var(instance), BitConverter.GetBytes(effect), BitConverter.GetBytes(ms), new byte[8], Var(caster), new byte[] { 1, 0, 0 }, BitConverter.GetBytes(-80496f), BitConverter.GetBytes(-60666f), BitConverter.GetBytes(120f)));
+    var aT = later.AddSeconds(40);
+    vital.Data(1, Frame(0x41, 0x36, Cat(Var(20114), new byte[] { 0x0C, 0, 0, 0x6B, 0x0B, 0x20, 0, 0, 2 })), aT);
+    vital.Data(1, Cat(Cast(4242, 76, 118_000_071, 20_000, 4242), Cast(4242, 243, 12_000_151, 20_000, 20114), Cast(4242, 300, 10_000_099, 1_000, 20114),
+        Cast(4242, 301, 117_100_001, ulong.MaxValue, 4242), Cast(5000, 302, 12_000_151, 20_000, 20114)), aT);
+    Check(vital.Auras() is [{ Effect: 12_000_151, Source: AuraSource.Enemy, Instance: 243 }, { Effect: 118_000_071, Source: AuraSource.You }],
+        "a boss's debuff comes first, then your buff; a lasting effect, a blink and someone else's are left out");
+    vital.Data(1, Cast(4242, 76, 118_000_071, 30_000, 4242, renewed: true), aT.AddSeconds(5));
+    Check(vital.Auras()[1].Ends == aT.AddSeconds(35), "a renewal moves the end");
+    vital.Data(1, Ended(4242, 243), aT.AddSeconds(6));
+    Check(vital.Auras() is [{ Effect: 118_000_071 }], "a debuff that ends is gone");
+    vital.Data(1, Stat(4242, 2, (0, 31_000)), aT.AddSeconds(36));
+    Check(vital.Auras().Count == 0, "and one that ran out is gone even without its end");
 }
 
 // --- Settings ----------------------------------------------------------------------------
@@ -333,6 +353,13 @@ var t0 = DateTimeOffset.Parse("2026-10-24T12:00:00Z");
     scarecrow.Data(1, Convert.FromHexString("14008DEFC9010201008F380100" + "00000000"), t0);
     Check(scarecrow.Target() is { Name: "Training Scarecrow", Hp: 0x1388F, MaxHp: 0x1388F }, "a target that stops at 1 HP and fills up again is a dummy");
 
+    var timed = new Engine(null, new Settings());
+    timed.Opened(1);
+    timed.Data(1, Cat(Player(100, "Owner"), Struck(100, 778, 11_410_000, 900, 1)), t0);
+    timed.Data(1, Struck(100, 778, 11_420_000, 300, 1), t0.AddSeconds(1.2));
+    timed.Data(1, Struck(100, 778, 11_430_000, 500, 1), t0.AddSeconds(2.5));
+    timed.Data(1, Struck(100, 778, 11_430_000, 200, 1), t0.AddSeconds(2.7));
+    Check(timed.Snapshot(timed.Damage.Fight, false).Players is [{ Timeline: [900, 300, 700] }], "a saved fight keeps each second's damage");
     var ticking = new Engine(null, new Settings());
     ticking.Opened(1);
     ticking.Data(1, Cat(Player(100, "Owner"), Struck(100, 778, 11_410_000, 900, 1), Ticked(100, 778, 11_410_000, 40), Ticked(100, 778, 11_410_000, 60), Ticked(100, 778, 14_110_000, 5_000)), t0);

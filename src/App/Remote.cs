@@ -10,7 +10,7 @@ namespace ArnoA2.App;
 /// </summary>
 public static class Remote
 {
-    public const string ToggleBars = "--toggle-bars";
+    public const string ToggleBars = "--toggle-bars", Lock = "--lock";
 
     static string SocketPath() => Path.Combine(Path.GetDirectoryName(ArnoA2.Protocol.CaptureChannel.DefaultPath())!, "app.sock");
 

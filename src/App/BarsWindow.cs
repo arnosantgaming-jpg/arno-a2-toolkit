@@ -30,6 +30,11 @@ public sealed class BarSettings
     public string ManaColor { get; set; } = "Blue";
     public bool Stamina { get; set; } = true;
     public string StaminaColor { get; set; } = "Gold";
+    public static readonly string[] TimerChoices = { "All", "Debuffs", "Off" };
+    /// <summary>Which buff and debuff timers show under the bars.</summary>
+    public string Timers { get; set; } = "All";
+    /// <summary>The icon you picked for each effect, by its id: an <see cref="AuraIcons"/> key.</summary>
+    public Dictionary<string, string> Icons { get; set; } = new();
 }
 
 /// <summary>
@@ -51,6 +56,8 @@ public sealed class BarsWindow : Window
     readonly Border hpTrack = Frame(), manaTrack = Frame(), staminaTrack = Frame(), hpFill = new(), hpChip = new() { Background = Chip }, shieldFill = new() { Background = Shield }, manaFill = new(), staminaFill = new();
     readonly TextBlock hpText = Text(), manaText = Text();
     readonly Border face;
+    readonly WrapPanel timers = new() { Margin = new Thickness(0, 2, 0, 0) };
+    readonly List<(Border Chip, TextBlock Left, Border Strip, Image Icon, Border Drain)> chips = new();
     double hpShown, chipShown, manaShown, staminaShown, width;
     DateTimeOffset hitAt, fullSince = DateTimeOffset.UtcNow;
     bool hovered, hidden;
@@ -80,6 +87,7 @@ public sealed class BarsWindow : Window
         stack.Children.Add(hpTrack);
         stack.Children.Add(manaTrack);
         stack.Children.Add(staminaTrack);
+        stack.Children.Add(timers);
         face = new Border { Padding = new Thickness(6), Background = Brushes.Transparent, Child = stack, Cursor = new Cursor(StandardCursorType.SizeAll) };
         ToolTip.SetTip(face, "Your HP, mana and stamina. Drag to move, right-click for options");
         face.PointerPressed += (_, e) =>
@@ -168,7 +176,7 @@ public sealed class BarsWindow : Window
         var (barWidth, height) = Dimensions(saved.Size);
         width = barWidth;
         bool numbers = saved.Numbers != "None";
-        hpTrack.Width = manaTrack.Width = staminaTrack.Width = width;
+        hpTrack.Width = manaTrack.Width = staminaTrack.Width = timers.Width = width;
         hpTrack.Height = height;
         manaTrack.Height = numbers ? Math.Round(height * 0.7) : Math.Round(height * 0.45);
         hpText.FontSize = Math.Max(9.5, height * 0.6);
@@ -217,6 +225,8 @@ public sealed class BarsWindow : Window
         hpText.Text = Reading(own?.Hp, own?.MaxHp ?? 0, saved.Numbers, own?.Shield ?? 0);
         manaText.Text = Reading(own?.Mana, own?.MaxMana ?? 0, saved.Numbers);
 
+        Timers(now);
+
         bool full = own is { Hp: not null, Mana: not null } && hp >= 0.999 && mana >= 0.999 && (!saved.Stamina || stamina >= 0.999);
         if (!full)
             fullSince = now;
@@ -226,6 +236,78 @@ public sealed class BarsWindow : Window
         // Coming back and hiding show at once; only fading out is gradual.
         face.Opacity = target >= face.Opacity || target == 0 ? target : face.Opacity + (target - face.Opacity) * 0.15;
         face.IsHitTestVisible = target > 0;
+    }
+
+    static readonly IBrush EnemyRim = Brush.Parse("#F87171"), EnemyFill = new SolidColorBrush(Color.Parse("#3A1216"), 0.9),
+        YourRim = Brush.Parse("#3ADCD8"), YourFill = new SolidColorBrush(Color.Parse("#0C2A2C"), 0.9),
+        AllyRim = Brush.Parse("#4ADE80"), AllyFill = new SolidColorBrush(Color.Parse("#10281A"), 0.9),
+        StripFill = new SolidColorBrush(Color.Parse("#06090D"), 0.8);
+
+    /// <summary>The timers to show for a choice of All, Debuffs or Off.</summary>
+    public static IReadOnlyList<ArnoA2.Meter.Aura> Shown(IReadOnlyList<ArnoA2.Meter.Aura> auras, string choice, int most = 10) => choice switch
+    {
+        "Off" => Array.Empty<ArnoA2.Meter.Aura>(),
+        "Debuffs" => auras.Where(a => a.Source == ArnoA2.Meter.AuraSource.Enemy).Take(most).ToList(),
+        _ => auras.Take(most).ToList()
+    };
+
+    /// <summary>A timer's reading: whole seconds, or minutes past a minute and a half.</summary>
+    public static string Countdown(TimeSpan left) => left.TotalSeconds >= 90 ? $"{(int)Math.Ceiling(left.TotalMinutes)}m" : $"{(int)Math.Ceiling(left.TotalSeconds)}";
+
+    // Each timer is a chip: red from an enemy, cyan your own, green from someone else, with the
+    // seconds left and a line draining along its bottom. One you've picked an icon for shows the
+    // icon, with the seconds on a strip across its foot. The game sends no names for them.
+    void Timers(DateTimeOffset now)
+    {
+        var shown = Shown(app.Meter.Auras(), saved.Timers);
+        while (chips.Count < shown.Count)
+        {
+            var left = new TextBlock { FontSize = 11.5, FontWeight = FontWeight.Bold, Foreground = Label, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var strip = new Border { Child = left };
+            var icon = new Image { Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapInterpolationMode(icon, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
+            var drain = new Border { Height = 2, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom };
+            var chip = new Border { Margin = new Thickness(0, 0, 3, 3), CornerRadius = new CornerRadius(5), ClipToBounds = true, Child = new Panel { Children = { icon, strip, drain } } };
+            chips.Add((chip, left, strip, icon, drain));
+            timers.Children.Add(chip);
+        }
+
+        for (int i = 0; i < chips.Count; i++)
+        {
+            var (chip, left, strip, icon, drain) = chips[i];
+            chip.IsVisible = i < shown.Count;
+            if (i >= shown.Count)
+                continue;
+            var aura = shown[i];
+            var (rim, fill) = aura.Source switch
+            {
+                ArnoA2.Meter.AuraSource.Enemy => (EnemyRim, EnemyFill),
+                ArnoA2.Meter.AuraSource.You => (YourRim, YourFill),
+                _ => (AllyRim, AllyFill)
+            };
+            var picture = AuraIcons.For(saved.Icons, aura.Effect) is { } key ? AuraIcons.Picture(key) : null;
+            icon.Source = picture;
+            icon.IsVisible = picture != null;
+            (chip.Width, chip.Height) = picture != null ? (42, 60) : (30, 24);
+            // The icon stands clear at the top, the time below it.
+            icon.Width = icon.Height = picture != null ? 42 : double.NaN;
+            icon.VerticalAlignment = VerticalAlignment.Top;
+            chip.BorderThickness = new Thickness(picture != null ? 0 : 1);
+            chip.BorderBrush = rim;
+            chip.Background = picture != null ? StripFill : fill;
+            strip.Background = null;
+            strip.VerticalAlignment = picture != null ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
+            strip.Margin = picture != null ? new Thickness(1, 0, 1, 3) : default;
+            strip.Height = picture != null ? 15 : double.NaN;
+            strip.CornerRadius = new CornerRadius(picture != null ? 3 : 0);
+            left.FontSize = picture != null ? 11.5 : 11.5;
+            drain.Background = rim;
+            var rest = aura.Left(now);
+            left.Text = Countdown(rest);
+            drain.Width = (chip.Width - 2) * Math.Clamp(rest / aura.Length, 0, 1);
+        }
+
+        timers.IsVisible = shown.Count > 0;
     }
 
     /// <summary>Opens the bars' settings in the toolkit.</summary>

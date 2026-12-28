@@ -49,8 +49,12 @@ public sealed record PositionReport(int Entity, float X, float Y) : Message;
 /// <summary>xx:37 — another entity moved.</summary>
 public sealed record EntityMoved(int Entity, float X, float Y) : Message;
 
-/// <summary>2A:38 / 2B:38 — an effect was applied; the caster's position is attached.</summary>
-public sealed record EffectCast(int Target, int Caster, float X, float Y) : Message;
+/// <summary>2A:38 / 2B:38 — an effect was applied (2B: renewed); the caster's position is
+/// attached when it's sent (otherwise NaN).</summary>
+/// <param name="Instance">This casting's id on the target, which 2C:38 ends it by.</param>
+/// <param name="Effect">Which effect it is.</param>
+/// <param name="Length">How long it lasts; null when it lasts until removed.</param>
+public sealed record EffectCast(int Target, int Caster, float X, float Y, int Instance = 0, uint Effect = 0, TimeSpan? Length = null) : Message;
 
 /// <summary>05:38 — what is left of an absorbing effect on a target (a shield, or a heal
 /// that drains in ticks): its size when cast, then after each hit it takes.</summary>
@@ -460,13 +464,15 @@ public static class MessageDecoder
             return null;
         if (!renewed && (!r.Byte(out byte applied) || applied != 1))
             return null;
-        if (!r.Skip(1) || !r.VarInt(out _) || !r.U32(out uint effect) || effect is < 10 or > 2_999_999_999u || !r.Skip(16) || !r.VarInt(out int caster) || caster is < 1 or > 10_000_000 || r.Remaining <= 12)
+        // … then the length in milliseconds (all ones: until removed) and the end, both u64.
+        if (!r.Skip(1) || !r.VarInt(out int instance) || !r.U32(out uint effect) || effect is < 10 or > 2_999_999_999u || !r.U64(out ulong length) || !r.Skip(8) || !r.VarInt(out int caster) || caster is < 1 or > 10_000_000 || r.Remaining <= 12)
             return null;
         var tail = body[^12..];
         float x = BitConverter.ToSingle(tail), y = BitConverter.ToSingle(tail[4..]), z = BitConverter.ToSingle(tail[8..]);
         if (!Place(x, y, 500_000) || MathF.Abs(x) <= 100 || MathF.Abs(y) <= 100 || !float.IsFinite(z) || MathF.Abs(z) >= 50_000)
-            return null;
-        return new EffectCast(target, caster, x, y);
+            (x, y) = (float.NaN, float.NaN);
+        TimeSpan? lasts = length is > 0 and <= 86_400_000 ? TimeSpan.FromMilliseconds(length) : null;
+        return new EffectCast(target, caster, x, y, instance, effect, lasts);
     }
 
     // One record, or several joined by 01 00 (an area skill names each target in turn):

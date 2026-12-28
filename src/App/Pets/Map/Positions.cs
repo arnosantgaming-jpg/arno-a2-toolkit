@@ -58,7 +58,7 @@ public sealed class Positions
             case EntityMoved moved when moved.Entity != local:
                 Moved(moved.Entity, moved.X, moved.Y, now);
                 break;
-            case EffectCast effect when effect.Caster == local:
+            case EffectCast effect when effect.Caster == local && float.IsFinite(effect.X):
                 fix = (effect.X, effect.Y, now);
                 break;
             case NpcAppeared appeared when appeared.X is float x && appeared.Y is float y:
